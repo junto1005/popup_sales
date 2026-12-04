@@ -353,6 +353,23 @@
     return (
       eventHeader(event, "summary") +
       '<div class="page">' +
+      // 印刷・PDF のときだけ出る、書類の見出し（画面では隠す）
+      '<div class="print-head">' +
+      '<div class="print-title-row">' +
+      '<span class="logo"><img src="logo.jpeg" alt="翠咲コーヒー" /></span>' +
+      '<div><h2 class="print-title">販売記録</h2>' +
+      '<p class="print-event">' + esc(event.name) + "</p>" +
+      '<p class="print-meta">出店日 ' + esc(formatDate(event.date)) + "</p>" +
+      '<p class="print-meta">作成 <span data-print-time></span></p></div>' +
+      "</div>" +
+      '<dl class="print-totals">' +
+      "<div><dt>売上合計</dt><dd>" + L.formatYen(s.totalAmount) + "</dd></div>" +
+      "<div><dt>販売個数</dt><dd>" + s.totalQty + "個</dd></div>" +
+      "<div><dt>販売回数</dt><dd>" + s.saleCount + "回</dd></div>" +
+      "</dl>" +
+      "</div>" +
+      '<button type="button" class="btn btn-wide screen-only" data-action="print">PDFで保存・印刷</button>' +
+      '<p class="hint screen-only">印刷の画面で、保存先（プリンター）に「PDF に保存」を選ぶと PDF になります。</p>' +
       '<h2 class="section-title">商品ごと</h2>' +
       '<div class="table-wrap"><table class="summary-table">' +
       '<thead><tr><th scope="col">商品</th><th scope="col" class="num">値段</th><th scope="col" class="num">個数</th><th scope="col" class="num">金額</th></tr></thead>' +
@@ -364,6 +381,29 @@
       "</div>"
     );
   }
+
+  // 集計の画面を書類として印刷する（印刷の画面で「PDF に保存」を選ぶと PDF になる）
+  // 作成日時・ファイル名は beforeprint で入れる（ブラウザのメニューや Ctrl+P で印刷したときも入るように）
+  function printReport() {
+    window.print();
+  }
+
+  let titleBeforePrint = null;
+  window.addEventListener("beforeprint", () => {
+    const route = parseRoute();
+    const event = route.eventId ? findEvent(route.eventId) : null;
+    if (route.name !== "summary" || !event) return;
+    const now = new Date();
+    const stamp = formatDate(L.todayString(now)) + " " + formatTime(now.toISOString());
+    app.querySelectorAll("[data-print-time]").forEach((el) => (el.textContent = stamp));
+    // PDF のファイル名は、ページのタイトルから付けられる
+    titleBeforePrint = document.title;
+    document.title = L.reportFileName(event);
+  });
+  window.addEventListener("afterprint", () => {
+    if (titleBeforePrint !== null) document.title = titleBeforePrint;
+    titleBeforePrint = null;
+  });
 
   // ---- 操作の受け付け（画面全体で1つだけ登録する） ----
 
@@ -392,6 +432,8 @@
         replaceEvent(L.removeSale(event, sale.id));
         render();
       }
+    } else if (action === "print") {
+      printReport();
     } else if (action === "add-row") {
       draft.products.push(blankRow());
       render();

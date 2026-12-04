@@ -152,6 +152,13 @@
     });
   }
 
+  // 書類（PDF）のファイル名の元になる名前。「販売記録_出店名_2026-12-04」
+  // ファイル名に使えない文字（\ / : * ? " < > |）は「_」にする
+  function reportFileName(event) {
+    const safeName = event.name.replace(/[\\/:*?"<>|]/g, "_").trim();
+    return "販売記録_" + safeName + "_" + event.date;
+  }
+
   // 保存されていたデータが、正しい形かを確かめる（壊れたデータで画面が止まらないように）
   function isValidEvents(data) {
     return (
@@ -181,6 +188,7 @@
     removeSale,
     summarize,
     sortEvents,
+    reportFileName,
     isValidEvents,
   };
 

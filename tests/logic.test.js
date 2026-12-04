@@ -198,6 +198,11 @@ test("sortEvents は新しい日付が上", () => {
   );
 });
 
+test("reportFileName は出店名と日付から、ファイル名に使える名前を作る", () => {
+  assert.equal(L.reportFileName({ name: "冬のマルシェ", date: "2026-12-04" }), "販売記録_冬のマルシェ_2026-12-04");
+  assert.equal(L.reportFileName({ name: 'A/B:C*"D"', date: "2026-12-04" }), "販売記録_A_B_C__D__2026-12-04");
+});
+
 test("isValidEvents は壊れたデータを見分ける", () => {
   assert.equal(L.isValidEvents([sampleEvent()]), true);
   assert.equal(L.isValidEvents([]), true);
