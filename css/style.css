@@ -1,4 +1,4 @@
-/* 販売カウンターの見た目
+/* 出店帳の見た目
    考え方: 会場で素早く・見間違えずに使えることを優先する。見やすいゴシック体、落ち着いた灰色の地。
    緑は「売上に入るもの」（選んだ商品・記録するボタン）だけに使う。ロゴはホームの左上に小さく置く。 */
 
@@ -115,11 +115,11 @@ a {
   width: 120px;
   aspect-ratio: 900 / 680;
   overflow: hidden;
-  border-radius: 6px;
-  background: #fff;
 }
 
+/* 画像の白い地を、下にあるページの色に置き換える（白 × 地の色 = 地の色） */
 .logo img {
+  mix-blend-mode: multiply;
   position: absolute;
   left: 50%;
   top: 50%;

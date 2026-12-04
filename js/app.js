@@ -109,7 +109,7 @@
     else if (route.name === "sell") app.innerHTML = renderSell(event);
     else if (route.name === "summary") app.innerHTML = renderSummary(event);
     else app.innerHTML = renderHome();
-    document.title = event ? event.name + " | 翠咲コーヒー 販売カウンター" : "翠咲コーヒー 販売カウンター";
+    document.title = event ? event.name + " | 翠咲コーヒー 出店帳" : "翠咲コーヒー 出店帳";
   }
 
   // ---- ホーム ----
@@ -133,7 +133,7 @@
       // 左上にロゴ、その横にアプリの名前
       '<header class="home-head">' +
       '<span class="logo"><img src="logo.jpeg" alt="翠咲コーヒー" /></span>' +
-      '<h1 class="home-title">販売カウンター</h1>' +
+      '<h1 class="home-title">出店帳</h1>' +
       "</header>" +
       '<div class="page page-home">' +
       '<a class="btn btn-primary btn-wide" href="#/new">新しい出店を作る</a>' +

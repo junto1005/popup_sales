@@ -1,6 +1,6 @@
 {
-  "name": "翠咲コーヒー 販売カウンター",
-  "short_name": "販売カウンター",
+  "name": "翠咲コーヒー 出店帳",
+  "short_name": "出店帳",
   "description": "ポップアップ出店の販売個数と売上を記録する",
   "start_url": "./",
   "display": "standalone",
