@@ -1,0 +1,10 @@
+{
+  "name": "翠咲コーヒー 販売カウンター",
+  "short_name": "販売カウンター",
+  "description": "ポップアップ出店の販売個数と売上を記録する",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F6F4",
+  "theme_color": "#FFFFFF",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

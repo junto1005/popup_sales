@@ -1,0 +1,457 @@
+// 画面の表示と操作。データの計算は logic.js、保存は storage.js に任せる。
+// 画面は URL の # の後ろで切り替える（ブラウザの「戻る」も使える）
+//   #/                 … ホーム（出店の一覧）
+//   #/new              … 新しい出店の設定
+//   #/event/<id>       … 販売（商品をタップして記録する）
+//   #/event/<id>/summary … 集計と販売の履歴
+//   #/event/<id>/edit  … 出店の設定を変える
+(function () {
+  "use strict";
+
+  const L = window.PopupLogic;
+  const S = window.PopupStorage;
+  const app = document.getElementById("app");
+  const notice = document.getElementById("notice");
+  const toast = document.getElementById("toast");
+
+  // ---- 状態 ----
+  let events = []; // 保存されている出店の一覧
+  const carts = {}; // 出店ごとの「記録する前のカゴ」{ 出店id: { 商品id: 個数 } }（保存はしない）
+  let draft = null; // 設定画面で入力中の内容
+  let draftRoute = ""; // draft がどの画面のものか
+  let toastTimer = null;
+
+  // ---- 小さな道具 ----
+
+  // HTML に文字を入れるときの安全対策（< などをそのまま表示する）
+  function esc(text) {
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // "2026-12-04" → "2026年12月4日（金）"
+  function formatDate(dateText) {
+    const [y, m, d] = dateText.split("-").map(Number);
+    const week = "日月火水木金土"[new Date(y, m - 1, d).getDay()];
+    return y + "年" + m + "月" + d + "日（" + week + "）";
+  }
+
+  // ISO の時刻 → "14:05"
+  function formatTime(iso) {
+    const t = new Date(iso);
+    return String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0");
+  }
+
+  function findEvent(id) {
+    return events.find((e) => e.id === id) || null;
+  }
+
+  function showNotice(message) {
+    notice.textContent = message || "";
+    notice.hidden = !message;
+  }
+
+  // 出店の一覧を変えて保存する
+  function commit(nextEvents) {
+    events = nextEvents;
+    showNotice(S.saveEvents(events));
+  }
+
+  function replaceEvent(updated) {
+    commit(events.map((e) => (e.id === updated.id ? updated : e)));
+  }
+
+  // 下に短いお知らせを出す。action を渡すとボタンが付く
+  function showToast(message, action) {
+    clearTimeout(toastTimer);
+    toast.innerHTML = "<span>" + esc(message) + "</span>" + (action ? '<button type="button">' + esc(action.label) + "</button>" : "");
+    toast.hidden = false;
+    if (action) {
+      toast.querySelector("button").addEventListener("click", () => {
+        hideToast();
+        action.run();
+      });
+    }
+    toastTimer = setTimeout(hideToast, 6000);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toast.hidden = true;
+  }
+
+  // ---- 画面の切り替え ----
+
+  function parseRoute() {
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+    if (parts[0] === "new") return { name: "setup" };
+    if (parts[0] === "event" && parts[1]) {
+      const view = parts[2] === "summary" ? "summary" : parts[2] === "edit" ? "setup" : "sell";
+      return { name: view, eventId: parts[1] };
+    }
+    return { name: "home" };
+  }
+
+  function render() {
+    const route = parseRoute();
+    const event = route.eventId ? findEvent(route.eventId) : null;
+    if (route.eventId && !event) {
+      // 消した出店の URL などを開いたとき
+      location.hash = "#/";
+      return;
+    }
+    if (route.name === "setup") app.innerHTML = renderSetup(event);
+    else if (route.name === "sell") app.innerHTML = renderSell(event);
+    else if (route.name === "summary") app.innerHTML = renderSummary(event);
+    else app.innerHTML = renderHome();
+    document.title = event ? event.name + " | 翠咲コーヒー 販売カウンター" : "翠咲コーヒー 販売カウンター";
+  }
+
+  // ---- ホーム ----
+
+  function renderHome() {
+    const list = L.sortEvents(events);
+    const rows = list
+      .map((e) => {
+        const s = L.summarize(e);
+        return (
+          '<li><a class="event-row" href="#/event/' + esc(e.id) + '">' +
+          '<span class="event-row-date">' + esc(formatDate(e.date)) + "</span>" +
+          '<span class="event-row-name">' + esc(e.name) + "</span>" +
+          '<span class="event-row-amount">' + L.formatYen(s.totalAmount) + "</span>" +
+          '<span class="event-row-qty">' + s.totalQty + "個</span>" +
+          "</a></li>"
+        );
+      })
+      .join("");
+    return (
+      // 左上にロゴ、その横にアプリの名前
+      '<header class="home-head">' +
+      '<span class="logo"><img src="logo.jpeg" alt="翠咲コーヒー" /></span>' +
+      '<h1 class="home-title">販売カウンター</h1>' +
+      "</header>" +
+      '<div class="page page-home">' +
+      '<a class="btn btn-primary btn-wide" href="#/new">新しい出店を作る</a>' +
+      '<h2 class="section-title">これまでの出店</h2>' +
+      (rows
+        ? '<ul class="event-list">' + rows + "</ul>"
+        : '<p class="empty">まだ記録がありません。出店の前に「新しい出店を作る」で商品と値段を設定してください。</p>') +
+      "</div>"
+    );
+  }
+
+  // ---- 出店の設定（新規・変更） ----
+
+  function blankRow() {
+    return { name: "", priceText: "" };
+  }
+
+  // 設定画面に入ったときに、入力用の内容を用意する
+  function prepareDraft(event) {
+    const route = location.hash;
+    if (draft && draftRoute === route) return; // 同じ画面の中（行の追加など）では入力を残す
+    draftRoute = route;
+    if (event) {
+      draft = {
+        name: event.name,
+        date: event.date,
+        products: event.products.map((p) => ({ id: p.id, name: p.name, priceText: String(p.price) })),
+        errors: [],
+      };
+    } else {
+      draft = { name: "", date: L.todayString(), products: [blankRow(), blankRow(), blankRow()], errors: [] };
+    }
+  }
+
+  function renderSetup(event) {
+    prepareDraft(event);
+    const isNew = !event;
+    const others = L.sortEvents(events);
+    const rows = draft.products
+      .map(
+        (p, i) =>
+          '<div class="product-row">' +
+          '<input class="input" data-field="pname" data-index="' + i + '" value="' + esc(p.name) +
+          '" placeholder="商品名" aria-label="' + (i + 1) + '行目の商品名" autocomplete="off" />' +
+          '<span class="price-input"><input class="input" data-field="pprice" data-index="' + i + '" value="' + esc(p.priceText) +
+          '" placeholder="値段" inputmode="numeric" aria-label="' + (i + 1) + '行目の値段" autocomplete="off" /><span>円</span></span>' +
+          '<button type="button" class="btn-icon" data-action="remove-row" data-index="' + i +
+          '" aria-label="' + (i + 1) + '行目を消す">×</button>' +
+          "</div>",
+      )
+      .join("");
+    const copySelect =
+      isNew && others.length
+        ? '<label class="field"><span class="field-label">前の出店の商品を使う</span>' +
+          '<select class="input" data-action="copy-from"><option value="">使わない</option>' +
+          others.map((e) => '<option value="' + esc(e.id) + '">' + esc(formatDate(e.date) + " " + e.name) + "</option>").join("") +
+          "</select></label>"
+        : "";
+    const errors = draft.errors.length
+      ? '<ul class="errors" role="alert">' + draft.errors.map((e) => "<li>" + esc(e) + "</li>").join("") + "</ul>"
+      : "";
+    const back = isNew ? "#/" : "#/event/" + esc(event.id);
+    return (
+      '<header class="bar"><a class="bar-link" href="' + back + '">戻る</a>' +
+      '<h1 class="bar-title">' + (isNew ? "新しい出店" : "出店の設定") + "</h1></header>" +
+      '<form class="page setup" id="setup-form" novalidate>' +
+      errors +
+      '<label class="field"><span class="field-label">出店名</span>' +
+      '<input class="input" data-field="name" value="' + esc(draft.name) + '" placeholder="例: 駅前クリスマスマーケット" autocomplete="off" /></label>' +
+      '<label class="field"><span class="field-label">日付</span>' +
+      '<input class="input" type="date" data-field="date" value="' + esc(draft.date) + '" /></label>' +
+      copySelect +
+      '<fieldset class="products"><legend class="field-label">商品と値段</legend>' +
+      rows +
+      '<button type="button" class="btn btn-ghost" data-action="add-row">商品を追加</button>' +
+      (isNew ? "" : '<p class="hint">値段を変えても、記録済みの販売は売ったときの値段のままです。</p>') +
+      "</fieldset>" +
+      '<button type="submit" class="btn btn-primary btn-wide">' + (isNew ? "保存して販売を始める" : "保存する") + "</button>" +
+      (isNew ? "" : '<button type="button" class="btn btn-danger" data-action="delete-event">この出店を削除</button>') +
+      "</form>"
+    );
+  }
+
+  function saveSetup() {
+    const route = parseRoute();
+    const event = route.eventId ? findEvent(route.eventId) : null;
+    draft.errors = L.validateSetup(draft);
+    if (draft.errors.length) {
+      render();
+      app.querySelector(".errors").scrollIntoView({ block: "center" });
+      return;
+    }
+    let saved;
+    if (event) {
+      saved = L.updateEventSetup(event, draft, S.makeId);
+      replaceEvent(saved);
+    } else {
+      saved = L.createEvent(draft, S.makeId);
+      commit(events.concat([saved]));
+    }
+    draft = null;
+    location.hash = "#/event/" + saved.id;
+  }
+
+  // ---- 販売 ----
+
+  function eventHeader(event, tab) {
+    const s = L.summarize(event);
+    const base = "#/event/" + esc(event.id);
+    return (
+      '<header class="bar"><a class="bar-link" href="#/">ホーム</a>' +
+      '<h1 class="bar-title">' + esc(event.name) + "</h1>" +
+      '<a class="bar-link" href="' + base + '/edit">設定</a></header>' +
+      '<div class="running">' +
+      '<span class="running-label">売上</span>' +
+      '<strong class="running-amount">' + L.formatYen(s.totalAmount) + "</strong>" +
+      '<span class="running-detail">' + s.totalQty + "個 / " + s.saleCount + "回</span>" +
+      "</div>" +
+      '<nav class="tabs" aria-label="画面の切り替え">' +
+      '<a href="' + base + '"' + (tab === "sell" ? ' aria-current="page"' : "") + ">販売</a>" +
+      '<a href="' + base + '/summary"' + (tab === "summary" ? ' aria-current="page"' : "") + ">集計と履歴</a>" +
+      "</nav>"
+    );
+  }
+
+  function renderSell(event) {
+    const cart = carts[event.id] || {};
+    const tags = event.products
+      .map((p) => {
+        const qty = cart[p.id] || 0;
+        return (
+          '<li class="tag' + (qty ? " is-picked" : "") + '">' +
+          '<button type="button" class="tag-main" data-action="plus" data-id="' + esc(p.id) +
+          '" aria-label="' + esc(p.name) + " " + p.price + "円を1つ追加" + (qty ? "（今 " + qty + "個）" : "") + '">' +
+          '<span class="tag-name">' + esc(p.name) + "</span>" +
+          '<span class="tag-price">' + L.formatYen(p.price) + "</span>" +
+          (qty ? '<span class="tag-qty" aria-hidden="true">' + qty + "</span>" : "") +
+          "</button>" +
+          (qty
+            ? '<button type="button" class="tag-minus" data-action="minus" data-id="' + esc(p.id) +
+              '" aria-label="' + esc(p.name) + 'を1つ減らす">−</button>'
+            : "") +
+          "</li>"
+        );
+      })
+      .join("");
+    const total = L.linesTotal(L.cartLines(cart, event.products));
+    const empty = total.qty === 0;
+    return (
+      eventHeader(event, "sell") +
+      '<div class="page page-sell">' +
+      '<ul class="tags">' + tags + "</ul>" +
+      "</div>" +
+      '<div class="cartbar">' +
+      '<div class="cart-sum">' +
+      (empty
+        ? '<span class="cart-hint">売れた商品をタップ</span>'
+        : '<span class="cart-qty">' + total.qty + '点</span><strong class="cart-amount">' + L.formatYen(total.amount) + "</strong>") +
+      "</div>" +
+      '<button type="button" class="btn btn-quiet" data-action="clear"' + (empty ? " disabled" : "") + ">クリア</button>" +
+      '<button type="button" class="btn btn-record" data-action="record"' + (empty ? " disabled" : "") + ">記録する</button>" +
+      "</div>"
+    );
+  }
+
+  function recordSale(event) {
+    const cart = carts[event.id] || {};
+    const updated = L.addSale(event, cart, S.makeId);
+    if (!updated) return;
+    const sale = updated.sales[updated.sales.length - 1];
+    const total = L.linesTotal(sale.lines);
+    replaceEvent(updated);
+    carts[event.id] = {};
+    render();
+    showToast("記録しました " + total.qty + "点 " + L.formatYen(total.amount), {
+      label: "取り消す",
+      run: () => {
+        // 記録を取り消し、カゴに戻す（個数を直してから記録し直せるように）
+        const current = findEvent(event.id);
+        if (!current) return;
+        replaceEvent(L.removeSale(current, sale.id));
+        const back = {};
+        sale.lines.forEach((l) => (back[l.productId] = l.qty));
+        carts[event.id] = back;
+        render();
+      },
+    });
+  }
+
+  // ---- 集計と履歴 ----
+
+  function renderSummary(event) {
+    const s = L.summarize(event);
+    const rows = s.perProduct
+      .map(
+        (r) =>
+          "<tr><th scope=\"row\">" + esc(r.name) + "</th>" +
+          '<td class="num">' + L.formatYen(r.price) + "</td>" +
+          '<td class="num">' + r.qty + "</td>" +
+          '<td class="num">' + L.formatYen(r.amount) + "</td></tr>",
+      )
+      .join("");
+    const history = event.sales
+      .slice()
+      .reverse()
+      .map((sale) => {
+        const t = L.linesTotal(sale.lines);
+        return (
+          '<li class="sale">' +
+          '<span class="sale-time">' + formatTime(sale.at) + "</span>" +
+          '<span class="sale-lines">' + sale.lines.map((l) => esc(l.name) + " ×" + l.qty).join("、") + "</span>" +
+          '<span class="sale-amount">' + L.formatYen(t.amount) + "</span>" +
+          '<button type="button" class="btn-text" data-action="remove-sale" data-id="' + esc(sale.id) + '">取り消す</button>' +
+          "</li>"
+        );
+      })
+      .join("");
+    return (
+      eventHeader(event, "summary") +
+      '<div class="page">' +
+      '<h2 class="section-title">商品ごと</h2>' +
+      '<div class="table-wrap"><table class="summary-table">' +
+      '<thead><tr><th scope="col">商品</th><th scope="col" class="num">値段</th><th scope="col" class="num">個数</th><th scope="col" class="num">金額</th></tr></thead>' +
+      "<tbody>" + rows + "</tbody>" +
+      '<tfoot><tr><th scope="row">合計</th><td></td><td class="num">' + s.totalQty + '</td><td class="num">' + L.formatYen(s.totalAmount) + "</td></tr></tfoot>" +
+      "</table></div>" +
+      '<h2 class="section-title">販売の履歴</h2>' +
+      (history ? '<ol class="sales">' + history + "</ol>" : '<p class="empty">まだ販売の記録はありません。「販売」で商品をタップして記録してください。</p>') +
+      "</div>"
+    );
+  }
+
+  // ---- 操作の受け付け（画面全体で1つだけ登録する） ----
+
+  app.addEventListener("click", (e) => {
+    const target = e.target.closest("[data-action]");
+    if (!target || target.tagName === "SELECT") return;
+    const route = parseRoute();
+    const event = route.eventId ? findEvent(route.eventId) : null;
+    const action = target.dataset.action;
+
+    if (action === "plus" || action === "minus") {
+      carts[event.id] = L.changeCart(carts[event.id] || {}, target.dataset.id, action === "plus" ? 1 : -1);
+      render();
+      // 減らして 0 になったときもキーボードの位置を保つ
+      const again = app.querySelector('[data-action="plus"][data-id="' + CSS.escape(target.dataset.id) + '"]');
+      if (again && document.activeElement === document.body) again.focus();
+    } else if (action === "clear") {
+      carts[event.id] = {};
+      render();
+    } else if (action === "record") {
+      recordSale(event);
+    } else if (action === "remove-sale") {
+      const sale = event.sales.find((s) => s.id === target.dataset.id);
+      const t = L.linesTotal(sale.lines);
+      if (confirm(formatTime(sale.at) + " の販売（" + t.qty + "点 " + L.formatYen(t.amount) + "）を取り消しますか？")) {
+        replaceEvent(L.removeSale(event, sale.id));
+        render();
+      }
+    } else if (action === "add-row") {
+      draft.products.push(blankRow());
+      render();
+      const inputs = app.querySelectorAll('[data-field="pname"]');
+      inputs[inputs.length - 1].focus();
+    } else if (action === "remove-row") {
+      draft.products.splice(Number(target.dataset.index), 1);
+      if (draft.products.length === 0) draft.products.push(blankRow());
+      render();
+    } else if (action === "delete-event") {
+      const s = L.summarize(event);
+      if (confirm("「" + event.name + "」を削除しますか？ 販売の記録（" + s.saleCount + "回）も消え、元に戻せません。")) {
+        commit(events.filter((x) => x.id !== event.id));
+        delete carts[event.id];
+        draft = null;
+        location.hash = "#/";
+      }
+    }
+  });
+
+  // 設定画面の入力を draft に覚えておく（画面は書き直さない＝入力中の文字が消えない）
+  app.addEventListener("input", (e) => {
+    const field = e.target.dataset.field;
+    if (!field || !draft) return;
+    if (field === "name") draft.name = e.target.value;
+    else if (field === "date") draft.date = e.target.value;
+    else if (field === "pname") draft.products[Number(e.target.dataset.index)].name = e.target.value;
+    else if (field === "pprice") draft.products[Number(e.target.dataset.index)].priceText = e.target.value;
+  });
+
+  // 前の出店の商品をコピーする
+  app.addEventListener("change", (e) => {
+    if (e.target.dataset.action !== "copy-from" || !draft) return;
+    const from = findEvent(e.target.value);
+    draft.products = from
+      ? from.products.map((p) => ({ name: p.name, priceText: String(p.price) }))
+      : [blankRow(), blankRow(), blankRow()];
+    render();
+    app.querySelector('[data-action="copy-from"]').value = e.target.value;
+  });
+
+  app.addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveSetup();
+  });
+
+  window.addEventListener("hashchange", () => {
+    hideToast();
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  // ---- 起動 ----
+  const loaded = S.loadEvents();
+  events = loaded.events;
+  showNotice(loaded.error);
+  render();
+
+  // Web サーバーに置いたときだけ、ネットなしでも開けるようにする（ファイルを直接開いたときは不要）
+  if (location.protocol.startsWith("http") && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch((err) => showNotice("オフライン用の準備に失敗しました（" + err.message + "）。"));
+  }
+})();

@@ -1,0 +1,9 @@
+{
+  "name": "popup_sales",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ポップアップ出店の販売個数確認ソフト（ブラウザで動く。ネットなしで使える）",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}

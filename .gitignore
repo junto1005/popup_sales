@@ -1,0 +1,6 @@
+# 公開しないもの
+node_modules/
+.claude/
+# 元のロゴ画像（日本語のファイル名）は公開しない。アプリが使うのは logo.jpeg だけ
+*.jpeg
+!logo.jpeg

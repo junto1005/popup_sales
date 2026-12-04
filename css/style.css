@@ -1,0 +1,682 @@
+/* 販売カウンターの見た目
+   考え方: 会場で素早く・見間違えずに使えることを優先する。見やすいゴシック体、落ち着いた灰色の地。
+   緑は「売上に入るもの」（選んだ商品・記録するボタン）だけに使う。ロゴはホームの左上に小さく置く。 */
+
+:root {
+  --bg: #f6f6f4; /* 地（明るい灰色） */
+  --surface: #ffffff; /* ボタン・入力欄の面 */
+  --text: #26282c; /* 文字 */
+  --text-soft: #6a6e75; /* 補足の文字 */
+  --line: #dfe0dc; /* 区切り線・枠 */
+  --accent: #23885a; /* 緑（選んだ商品・記録する） */
+  --accent-dark: #1b6c47;
+  --accent-tint: #e8f4ed; /* 選んだ商品の面 */
+  --danger: #c0392b; /* 取り消し・削除 */
+
+  /* 見やすいゴシック体（端末に入っているものを使う。ネットなしで表示できる） */
+  --font: "BIZ UDPGothic", "BIZ UDPゴシック", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  --radius: 10px;
+  --cartbar-h: 78px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums; /* 数字の幅をそろえる（金額が揃って見える） */
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+/* キーボードで操作したときの枠 */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- 上の帯（ホーム以外） ---- */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(4rem, auto) 1fr minmax(4rem, auto);
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 12px;
+  padding-top: env(safe-area-inset-top);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar-title {
+  grid-column: 2;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-link {
+  padding: 10px 4px;
+  color: var(--accent-dark);
+  text-decoration: none;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.bar-link:last-child:not(:first-child) {
+  grid-column: 3;
+  text-align: right;
+}
+
+/* ---- ホームの上: 左上にロゴ ---- */
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(16px + env(safe-area-inset-top)) 16px 0;
+}
+
+/* ロゴの画像は正方形で余白が多いので、真ん中（店名・模様・英字）だけを見せる */
+.logo {
+  position: relative;
+  flex: none;
+  width: 120px;
+  aspect-ratio: 900 / 680;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.logo img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 128%;
+  transform: translate(-50%, -50%);
+}
+
+.home-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+/* ---- ページの中身 ---- */
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+}
+
+.page-home {
+  max-width: 640px;
+}
+
+.section-title {
+  margin: 32px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.empty {
+  padding: 20px 0;
+  color: var(--text-soft);
+}
+
+.notice {
+  padding: 12px 16px;
+  background: var(--danger);
+  color: #fff;
+}
+
+/* ---- ボタン ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn-wide {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn-ghost {
+  width: 100%;
+  border-style: dashed;
+  border-color: #c4c6c1;
+  background: transparent;
+}
+
+.btn-danger {
+  width: 100%;
+  margin-top: 40px;
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
+.btn-icon,
+.btn-text {
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-icon {
+  width: 44px;
+  height: 44px;
+  font-size: 1.2rem;
+}
+
+.btn-text {
+  padding: 8px 4px;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+/* ---- ホーム: 出店の一覧 ---- */
+.event-list {
+  list-style: none;
+  padding: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "date amount"
+    "name qty";
+  column-gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+}
+
+.event-list li:last-child .event-row {
+  border-bottom: 0;
+}
+
+.event-row:hover {
+  background: #fafaf8;
+}
+
+.event-row-date {
+  grid-area: date;
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+.event-row-name {
+  grid-area: name;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.event-row-amount {
+  grid-area: amount;
+  text-align: right;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.event-row-qty {
+  grid-area: qty;
+  text-align: right;
+  color: var(--text-soft);
+}
+
+/* ---- 設定画面 ---- */
+.setup {
+  max-width: 640px;
+}
+
+.field {
+  display: block;
+  margin-bottom: 18px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid #c9cbc6;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* 16px 未満だと iPhone で入力時に拡大される */
+}
+
+.input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-tint);
+}
+
+.products {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+.product-row {
+  display: grid;
+  grid-template-columns: 1fr 8.5rem 44px;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.price-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.price-input .input {
+  text-align: right;
+}
+
+.hint {
+  margin-top: 10px;
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+.errors {
+  margin-bottom: 20px;
+  padding: 12px 16px 12px 32px;
+  border-radius: 8px;
+  background: #fbecea;
+  color: var(--danger);
+}
+
+/* ---- 販売画面: 売上の表示とタブ ---- */
+.running {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 16px 6px;
+}
+
+.running-label {
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+.running-amount {
+  font-size: 1.9rem;
+}
+
+.running-detail {
+  color: var(--text-soft);
+}
+
+.tabs {
+  display: flex;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs a {
+  flex: 1;
+  padding: 12px 0;
+  text-align: center;
+  text-decoration: none;
+  color: var(--text-soft);
+  font-weight: 700;
+  border-bottom: 3px solid transparent;
+}
+
+.tabs a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--text);
+}
+
+.page-sell {
+  padding-bottom: calc(var(--cartbar-h) + 32px + env(safe-area-inset-bottom));
+}
+
+/* ---- 商品ボタン ---- */
+.tags {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.tag {
+  position: relative;
+}
+
+.tag-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 116px;
+  padding: 12px 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation; /* ダブルタップで拡大しない（素早く連打できる） */
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 80ms ease-out;
+}
+
+.tag-main:active {
+  transform: scale(0.97);
+}
+
+.tag-name {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  padding-right: 2.6rem; /* 個数の表示と重ならない */
+}
+
+.tag-price {
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+/* 選んだ商品は緑の枠と薄い緑の面 */
+.tag.is-picked .tag-main {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.tag-qty {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  color: var(--accent-dark);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tag-qty::before {
+  content: "×";
+  font-size: 1.1rem;
+  margin-right: 1px;
+}
+
+.tag-minus {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-dark);
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* ---- 下のカゴの帯 ---- */
+.cartbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--cartbar-h);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 12px rgba(38, 40, 44, 0.06);
+}
+
+.cart-sum {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cart-hint {
+  color: var(--text-soft);
+}
+
+.cart-amount {
+  font-size: 1.6rem;
+}
+
+.btn-quiet {
+  padding: 0 14px;
+}
+
+.btn-record {
+  min-width: 7.5rem;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.05rem;
+}
+
+/* ---- 集計と履歴 ---- */
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 12px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.summary-table thead th {
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+.summary-table tbody th {
+  font-weight: 700;
+  white-space: normal;
+}
+
+.summary-table tfoot th,
+.summary-table tfoot td {
+  border-bottom: 0;
+  border-top: 2px solid var(--text);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.summary-table .num {
+  text-align: right;
+}
+
+.sales {
+  list-style: none;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.sale {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sale:last-child {
+  border-bottom: 0;
+}
+
+.sale-time {
+  color: var(--text-soft);
+}
+
+.sale-lines {
+  overflow-wrap: anywhere;
+}
+
+.sale-amount {
+  font-weight: 700;
+  text-align: right;
+}
+
+/* ---- 記録したときのお知らせ ---- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--cartbar-h) + 14px + env(safe-area-inset-bottom));
+  z-index: 7;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 10px 10px 10px 18px;
+  border-radius: var(--radius);
+  background: var(--text);
+  color: #fff;
+  font-weight: 700;
+  animation: toast-in 160ms ease-out;
+}
+
+.toast button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* 動きを減らす設定の人には、アニメーションをしない */
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+  .tag-main {
+    transition: none;
+  }
+}
+
+/* 広い画面（PC）では商品ボタンを少し大きく */
+@media (min-width: 720px) {
+  .tags {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 16px;
+  }
+  .tag-main {
+    min-height: 136px;
+  }
+  .tag-price {
+    font-size: 1.7rem;
+  }
+  .cartbar {
+    padding-left: max(16px, calc((100% - 960px) / 2 + 16px));
+    padding-right: max(16px, calc((100% - 960px) / 2 + 16px));
+  }
+}

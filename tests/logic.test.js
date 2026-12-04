@@ -1,0 +1,207 @@
+// 計算部分のテスト（Node に入っているテスト機能を使う。実行: npm test）
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const L = require("../js/logic.js");
+
+// テスト用の id 作成（呼ぶたびに id1, id2, ... を返す）
+function idMaker() {
+  let n = 0;
+  return () => "id" + ++n;
+}
+
+function sampleEvent() {
+  return L.createEvent(
+    {
+      name: "冬のマルシェ",
+      date: "2026-12-04",
+      products: [
+        { name: "クッキー", priceText: "300" },
+        { name: "マフィン", priceText: "450" },
+        { name: "", priceText: "" }, // 空の行は無視される
+      ],
+    },
+    idMaker(),
+    new Date("2026-12-04T09:00:00Z"),
+  );
+}
+
+test("formatYen は桁区切りと ¥ を付ける", () => {
+  assert.equal(L.formatYen(0), "¥0");
+  assert.equal(L.formatYen(1200), "¥1,200");
+  assert.equal(L.formatYen(1234567), "¥1,234,567");
+});
+
+test("parsePrice は全角・カンマ・円を受け付け、数字でなければ null", () => {
+  assert.equal(L.parsePrice("300"), 300);
+  assert.equal(L.parsePrice("１，２００円"), 1200);
+  assert.equal(L.parsePrice("¥500"), 500);
+  assert.equal(L.parsePrice("0"), 0);
+  assert.equal(L.parsePrice(""), null);
+  assert.equal(L.parsePrice("-100"), null);
+  assert.equal(L.parsePrice("12.5"), null);
+  assert.equal(L.parsePrice("abc"), null);
+});
+
+test("todayString は端末の日付を YYYY-MM-DD にする", () => {
+  assert.equal(L.todayString(new Date(2026, 0, 5)), "2026-01-05");
+});
+
+test("validateSetup は正しい設定ならエラーなし", () => {
+  const errors = L.validateSetup({
+    name: "マルシェ",
+    date: "2026-12-04",
+    products: [{ name: "クッキー", priceText: "300" }, { name: "", priceText: "" }],
+  });
+  assert.deepEqual(errors, []);
+});
+
+test("validateSetup は名前・日付・商品の問題を見つける", () => {
+  const errors = L.validateSetup({
+    name: " ",
+    date: "",
+    products: [
+      { name: "クッキー", priceText: "三百" },
+      { name: "", priceText: "100" },
+      { name: "クッキー", priceText: "300" },
+    ],
+  });
+  assert.ok(errors.includes("出店名を入れてください。"));
+  assert.ok(errors.includes("日付を入れてください。"));
+  assert.ok(errors.some((e) => e.includes("クッキー の値段")));
+  assert.ok(errors.includes("2行目の商品名を入れてください。"));
+  assert.ok(errors.includes("クッキー が2回入っています。"));
+});
+
+test("validateSetup は商品が1つもないとエラー", () => {
+  const errors = L.validateSetup({ name: "a", date: "2026-12-04", products: [{ name: "", priceText: "" }] });
+  assert.deepEqual(errors, ["商品を1つ以上入れてください。"]);
+});
+
+test("createEvent は空の行を除いて商品を作る", () => {
+  const event = sampleEvent();
+  assert.equal(event.name, "冬のマルシェ");
+  assert.deepEqual(
+    event.products.map((p) => [p.name, p.price]),
+    [
+      ["クッキー", 300],
+      ["マフィン", 450],
+    ],
+  );
+  assert.deepEqual(event.sales, []);
+});
+
+test("changeCart は個数を増減し、0 になったら消す。元のカゴは変えない", () => {
+  const empty = {};
+  const one = L.changeCart(empty, "a", 1);
+  const three = L.changeCart(one, "a", 2);
+  assert.deepEqual(empty, {});
+  assert.deepEqual(three, { a: 3 });
+  assert.deepEqual(L.changeCart(three, "a", -3), {});
+  assert.deepEqual(L.changeCart({}, "a", -1), {});
+});
+
+test("addSale はカゴを記録し、合計が集計に反映される", () => {
+  const event = sampleEvent();
+  const [cookie, muffin] = event.products;
+  let cart = L.changeCart({}, cookie.id, 3);
+  cart = L.changeCart(cart, muffin.id, 1);
+
+  const lines = L.cartLines(cart, event.products);
+  assert.deepEqual(L.linesTotal(lines), { qty: 4, amount: 300 * 3 + 450 });
+
+  const ids = idMaker();
+  const after = L.addSale(event, cart, () => "sale-" + ids(), new Date("2026-12-04T10:00:00Z"));
+  assert.equal(event.sales.length, 0, "元のデータは変えない");
+  assert.equal(after.sales.length, 1);
+
+  const second = L.addSale(after, L.changeCart({}, cookie.id, 1), () => "sale-x");
+  const s = L.summarize(second);
+  assert.equal(s.saleCount, 2);
+  assert.equal(s.totalQty, 5);
+  assert.equal(s.totalAmount, 300 * 4 + 450);
+  assert.deepEqual(
+    s.perProduct.map((r) => [r.name, r.qty, r.amount]),
+    [
+      ["クッキー", 4, 1200],
+      ["マフィン", 1, 450],
+    ],
+  );
+});
+
+test("addSale は空のカゴなら null", () => {
+  assert.equal(L.addSale(sampleEvent(), {}, idMaker()), null);
+});
+
+test("removeSale は指定した販売だけを取り消す", () => {
+  const event = sampleEvent();
+  const cookie = event.products[0];
+  const a = L.addSale(event, { [cookie.id]: 1 }, () => "s1");
+  const b = L.addSale(a, { [cookie.id]: 2 }, () => "s2");
+  const removed = L.removeSale(b, "s1");
+  assert.deepEqual(
+    removed.sales.map((s) => s.id),
+    ["s2"],
+  );
+  assert.equal(L.summarize(removed).totalQty, 2);
+});
+
+test("設定で値段を変えても、記録済みの販売は売ったときの値段で集計する", () => {
+  const event = sampleEvent();
+  const cookie = event.products[0];
+  const sold = L.addSale(event, { [cookie.id]: 2 }, () => "s1");
+  const edited = L.updateEventSetup(
+    sold,
+    {
+      name: "冬のマルシェ",
+      date: "2026-12-04",
+      products: [{ id: cookie.id, name: "クッキー", priceText: "350" }],
+    },
+    idMaker(),
+  );
+  const s = L.summarize(edited);
+  assert.equal(s.totalAmount, 600);
+  assert.equal(edited.products[0].price, 350);
+  assert.equal(edited.sales.length, 1);
+  // 集計の表は、売ったときの値段ごとに行を分ける（値段 × 個数 = 金額 が合うように）
+  assert.deepEqual(
+    s.perProduct.map((r) => [r.name, r.price, r.qty, r.amount]),
+    [
+      ["クッキー", 300, 2, 600],
+      ["クッキー", 350, 0, 0],
+    ],
+  );
+});
+
+test("設定から消した商品も、売った記録があれば集計に残る", () => {
+  const event = sampleEvent();
+  const muffin = event.products[1];
+  const sold = L.addSale(event, { [muffin.id]: 1 }, () => "s1");
+  const edited = L.updateEventSetup(
+    sold,
+    { name: "x", date: "2026-12-04", products: [{ name: "クッキー", priceText: "300" }] },
+    idMaker(),
+  );
+  const names = L.summarize(edited).perProduct.map((r) => r.name);
+  assert.ok(names.includes("マフィン"));
+  assert.equal(L.summarize(edited).totalAmount, 450);
+});
+
+test("sortEvents は新しい日付が上", () => {
+  const events = [
+    { id: "a", date: "2026-11-01", createdAt: "1" },
+    { id: "b", date: "2026-12-04", createdAt: "1" },
+    { id: "c", date: "2026-12-04", createdAt: "2" },
+  ];
+  assert.deepEqual(
+    L.sortEvents(events).map((e) => e.id),
+    ["c", "b", "a"],
+  );
+});
+
+test("isValidEvents は壊れたデータを見分ける", () => {
+  assert.equal(L.isValidEvents([sampleEvent()]), true);
+  assert.equal(L.isValidEvents([]), true);
+  assert.equal(L.isValidEvents({}), false);
+  assert.equal(L.isValidEvents([{ id: "a" }]), false);
+  assert.equal(L.isValidEvents(null), false);
+});
