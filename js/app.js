@@ -21,6 +21,9 @@
   let draftRoute = ""; // draft がどの画面のものか
   let deductionDraft = { label: "", kind: "yen", valueText: "", errors: [] }; // 差し引きの入力中の内容
   let toastTimer = null;
+  // ネットなしで使う準備の状態（ホームの下に出す）
+  //   "none" … ファイルを直接開いている（PC 用。準備は要らない）/ "preparing" … 準備中 / "ready" … 準備できた / "failed" … 失敗
+  let offlineStatus = "none";
 
   // ---- 小さな道具 ----
 
@@ -141,8 +144,20 @@
       (rows
         ? '<ul class="event-list">' + rows + "</ul>"
         : '<p class="empty">まだ記録がありません。出店の前に「新しい出店を作る」で商品と値段を設定してください。</p>') +
+      renderOfflineStatus() +
       "</div>"
     );
+  }
+
+  // ネットなしで使えるかの表示（機内モードにしてよいかがわかるように）
+  function renderOfflineStatus() {
+    const messages = {
+      preparing: "ネットなしで使う準備をしています。このまま少しお待ちください。",
+      ready: "ネットなしで使えます。",
+      failed: "ネットなしで使う準備ができませんでした。ネットにつながった状態で開き直してください。",
+    };
+    if (!messages[offlineStatus]) return "";
+    return '<p class="offline-status is-' + offlineStatus + '" role="status">' + messages[offlineStatus] + "</p>";
   }
 
   // ---- 出店の設定（新規・変更） ----
@@ -593,7 +608,16 @@
   render();
 
   // Web サーバーに置いたときだけ、ネットなしでも開けるようにする（ファイルを直接開いたときは不要）
+  // 準備の状態を変えて、ホームを開いていれば表示を書き直す
+  function setOfflineStatus(status) {
+    offlineStatus = status;
+    if (parseRoute().name === "home") render();
+  }
+
   if (location.protocol.startsWith("http") && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("sw.js").catch((err) => showNotice("オフライン用の準備に失敗しました（" + err.message + "）。"));
+    setOfflineStatus("preparing");
+    navigator.serviceWorker.register("sw.js").catch(() => setOfflineStatus("failed"));
+    // ready は、ファイルの保存が終わって Service Worker が動き出したときに進む
+    navigator.serviceWorker.ready.then(() => setOfflineStatus("ready"));
   }
 })();
