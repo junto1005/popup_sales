@@ -198,6 +198,72 @@ test("sortEvents は新しい日付が上", () => {
   );
 });
 
+test("parsePercent は 0〜100 の数（小数1桁まで）を受け付ける", () => {
+  assert.equal(L.parsePercent("10"), 10);
+  assert.equal(L.parsePercent("１０％"), 10);
+  assert.equal(L.parsePercent("7.5%"), 7.5);
+  assert.equal(L.parsePercent("100"), 100);
+  assert.equal(L.parsePercent("101"), null);
+  assert.equal(L.parsePercent("7.55"), null);
+  assert.equal(L.parsePercent("-5"), null);
+  assert.equal(L.parsePercent(""), null);
+});
+
+test("validateDeduction は名前と値を確かめる", () => {
+  assert.deepEqual(L.validateDeduction({ label: "出店料", kind: "yen", valueText: "3000" }), []);
+  assert.deepEqual(L.validateDeduction({ label: "手数料", kind: "percent", valueText: "10" }), []);
+  const errors = L.validateDeduction({ label: " ", kind: "percent", valueText: "150" });
+  assert.equal(errors.length, 2);
+  assert.equal(L.validateDeduction({ label: "a", kind: "yen", valueText: "abc" }).length, 1);
+});
+
+test("差し引きは金額と売上の % を合計し、% は1円未満を切り捨てる", () => {
+  let event = sampleEvent();
+  const [cookie, muffin] = event.products;
+  // 売上 300×3 + 450×1 = 1,350円
+  event = L.addSale(event, { [cookie.id]: 3, [muffin.id]: 1 }, () => "s1");
+  const ids = idMaker();
+  event = L.addDeduction(event, { label: "出店料", kind: "yen", valueText: "1,000" }, ids);
+  event = L.addDeduction(event, { label: "手数料", kind: "percent", valueText: "7.5" }, ids);
+
+  const d = L.summarizeDeductions(event);
+  assert.equal(d.gross, 1350);
+  // 1,350 × 7.5% = 101.25 → 101円
+  assert.deepEqual(
+    d.lines.map((l) => [l.label, l.amount]),
+    [
+      ["出店料", 1000],
+      ["手数料", 101],
+    ],
+  );
+  assert.equal(d.total, 1101);
+  assert.equal(d.net, 249);
+  // 差し引きは売上の集計（画面の合計）には入らない
+  assert.equal(L.summarize(event).totalAmount, 1350);
+});
+
+test("% の差し引きは小数の誤差で1円ずれない", () => {
+  let event = sampleEvent();
+  // 売上 300 × 7 = 2,100円。2,100 × 1.1% = 23.1 → 23円（そのまま掛けると 23.100000000000001 になる）
+  event = L.addSale(event, { [event.products[0].id]: 7 }, () => "s1");
+  event = L.addDeduction(event, { label: "手数料", kind: "percent", valueText: "1.1" }, idMaker());
+  assert.equal(L.summarizeDeductions(event).total, 23);
+});
+
+test("removeDeduction は指定した差し引きだけ消す。差し引きのない古い記録も扱える", () => {
+  const old = Object.assign({}, sampleEvent());
+  delete old.deductions; // 差し引きの機能を足す前の記録
+  assert.deepEqual(L.summarizeDeductions(old), { lines: [], total: 0, gross: 0, net: 0 });
+  const ids = idMaker();
+  let event = L.addDeduction(old, { label: "出店料", kind: "yen", valueText: "500" }, ids);
+  event = L.addDeduction(event, { label: "駐車場", kind: "yen", valueText: "300" }, ids);
+  const removed = L.removeDeduction(event, event.deductions[0].id);
+  assert.deepEqual(
+    removed.deductions.map((d) => d.label),
+    ["駐車場"],
+  );
+});
+
 test("reportFileName は出店名と日付から、ファイル名に使える名前を作る", () => {
   assert.equal(L.reportFileName({ name: "冬のマルシェ", date: "2026-12-04" }), "販売記録_冬のマルシェ_2026-12-04");
   assert.equal(L.reportFileName({ name: 'A/B:C*"D"', date: "2026-12-04" }), "販売記録_A_B_C__D__2026-12-04");

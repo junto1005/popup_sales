@@ -62,6 +62,7 @@
       date: setup.date,
       products: buildProducts(setup.products, makeId),
       sales: [],
+      deductions: [],
       createdAt: (now || new Date()).toISOString(),
     };
   }
@@ -152,6 +153,63 @@
     });
   }
 
+  // ---- 差し引かれる金額（出店料・手数料など） ----
+  // event.deductions = [{ id, label: "出店料", kind: "yen" | "percent", value: 3000 }]
+  // 古い記録には deductions がないので、ないときは空として扱う
+
+  // 入力された % の文字を数にする（全角・「%」も受け付ける。小数は1桁まで）。0〜100 でなければ null
+  function parsePercent(text) {
+    const normalized = String(text)
+      .replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/[%％\s]/g, "");
+    if (!/^\d+(\.\d)?$/.test(normalized)) return null;
+    const value = Number(normalized);
+    return value <= 100 ? value : null;
+  }
+
+  // 差し引きの入力（{ label, kind, valueText }）を確かめる。問題があればメッセージの配列を返す
+  function validateDeduction(input) {
+    const errors = [];
+    if (!input.label || !input.label.trim()) errors.push("差し引きの名前を入れてください（例: 出店料）。");
+    if (input.kind === "percent") {
+      if (parsePercent(input.valueText) === null) errors.push("割合は 0〜100 の数字で入れてください（小数は1桁まで）。");
+    } else if (parsePrice(input.valueText) === null) {
+      errors.push("金額は 0 以上の数字で入れてください。");
+    }
+    return errors;
+  }
+
+  // 差し引きを1つ足した、新しい出店データを返す（入力は validateDeduction で確かめてから渡す）
+  function addDeduction(event, input, makeId) {
+    const kind = input.kind === "percent" ? "percent" : "yen";
+    const value = kind === "percent" ? parsePercent(input.valueText) : parsePrice(input.valueText);
+    const deduction = { id: makeId(), label: input.label.trim(), kind: kind, value: value };
+    return Object.assign({}, event, { deductions: (event.deductions || []).concat([deduction]) });
+  }
+
+  // 差し引きを1つ消した、新しい出店データを返す
+  function removeDeduction(event, deductionId) {
+    return Object.assign({}, event, {
+      deductions: (event.deductions || []).filter((d) => d.id !== deductionId),
+    });
+  }
+
+  // 差し引きの集計。% のものは売上から計算する（1円未満は切り捨て）
+  // { lines: [{ id, label, kind, value, amount }], total, gross（売上）, net（差し引き後） }
+  function summarizeDeductions(event) {
+    const gross = summarize(event).totalAmount;
+    const lines = (event.deductions || []).map((d) => ({
+      id: d.id,
+      label: d.label,
+      kind: d.kind,
+      value: d.value,
+      // 小数の計算の誤差を避けるため、% を10倍して整数で計算する
+      amount: d.kind === "percent" ? Math.floor((gross * Math.round(d.value * 10)) / 1000) : d.value,
+    }));
+    const total = lines.reduce((sum, l) => sum + l.amount, 0);
+    return { lines: lines, total: total, gross: gross, net: gross - total };
+  }
+
   // 書類（PDF）のファイル名の元になる名前。「販売記録_出店名_2026-12-04」
   // ファイル名に使えない文字（\ / : * ? " < > |）は「_」にする
   function reportFileName(event) {
@@ -188,6 +246,11 @@
     removeSale,
     summarize,
     sortEvents,
+    parsePercent,
+    validateDeduction,
+    addDeduction,
+    removeDeduction,
+    summarizeDeductions,
     reportFileName,
     isValidEvents,
   };

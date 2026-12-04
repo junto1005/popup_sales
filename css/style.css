@@ -378,6 +378,40 @@ a {
   color: var(--text-soft);
 }
 
+/* 差し引かれる金額（合計には入れず、小さく添える） */
+.running-deduct {
+  margin-top: -4px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+/* ---- 差し引かれる金額の欄 ---- */
+.deduct-form {
+  display: grid;
+  grid-template-columns: 1fr 7rem auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.deduct-form .errors,
+.deduct-label {
+  grid-column: 1 / -1;
+}
+
+.deduct-form .errors {
+  margin-bottom: 0;
+}
+
+.deduct-value {
+  text-align: right;
+}
+
+/* 差し引き後の行は、書類のときだけ出す */
+.print-only-row {
+  display: none;
+}
+
 .tabs {
   display: flex;
   max-width: 960px;
@@ -682,6 +716,7 @@ a {
   /* 操作用のものは書類に出さない */
   .bar,
   .running,
+  .running-deduct,
   .tabs,
   .cartbar,
   .toast,
@@ -728,8 +763,25 @@ a {
 
   .print-totals {
     display: flex;
-    gap: 10mm;
+    flex-wrap: wrap;
+    gap: 4mm 10mm;
     margin: 6mm 0 0;
+  }
+
+  /* 差し引き後の金額を一番目立たせる */
+  .print-net dd {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5pt;
+    text-underline-offset: 3pt;
+  }
+
+  .print-only-row {
+    display: table-row;
+  }
+
+  /* 差し引きがないときは、欄ごと書類に出さない */
+  .deduct-section.is-empty {
+    display: none;
   }
 
   .print-totals dt {

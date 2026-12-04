@@ -19,6 +19,7 @@
   const carts = {}; // 出店ごとの「記録する前のカゴ」{ 出店id: { 商品id: 個数 } }（保存はしない）
   let draft = null; // 設定画面で入力中の内容
   let draftRoute = ""; // draft がどの画面のものか
+  let deductionDraft = { label: "", kind: "yen", valueText: "", errors: [] }; // 差し引きの入力中の内容
   let toastTimer = null;
 
   // ---- 小さな道具 ----
@@ -241,6 +242,7 @@
 
   function eventHeader(event, tab) {
     const s = L.summarize(event);
+    const d = L.summarizeDeductions(event);
     const base = "#/event/" + esc(event.id);
     return (
       '<header class="bar"><a class="bar-link" href="#/">ホーム</a>' +
@@ -251,6 +253,8 @@
       '<strong class="running-amount">' + L.formatYen(s.totalAmount) + "</strong>" +
       '<span class="running-detail">' + s.totalQty + "個 / " + s.saleCount + "回</span>" +
       "</div>" +
+      // 合計は差し引き前のまま。差し引かれる金額は小さく添えるだけ
+      (d.lines.length ? '<p class="running-deduct">差し引き −' + L.formatYen(d.total) + "</p>" : "") +
       '<nav class="tabs" aria-label="画面の切り替え">' +
       '<a href="' + base + '"' + (tab === "sell" ? ' aria-current="page"' : "") + ">販売</a>" +
       '<a href="' + base + '/summary"' + (tab === "summary" ? ' aria-current="page"' : "") + ">集計と履歴</a>" +
@@ -350,6 +354,7 @@
         );
       })
       .join("");
+    const d = L.summarizeDeductions(event);
     return (
       eventHeader(event, "summary") +
       '<div class="page">' +
@@ -364,6 +369,9 @@
       "</div>" +
       '<dl class="print-totals">' +
       "<div><dt>売上合計</dt><dd>" + L.formatYen(s.totalAmount) + "</dd></div>" +
+      // 書類では差し引きも集計する
+      "<div><dt>差し引き合計</dt><dd>−" + L.formatYen(d.total) + "</dd></div>" +
+      '<div class="print-net"><dt>差し引き後</dt><dd>' + L.formatYen(d.net) + "</dd></div>" +
       "<div><dt>販売個数</dt><dd>" + s.totalQty + "個</dd></div>" +
       "<div><dt>販売回数</dt><dd>" + s.saleCount + "回</dd></div>" +
       "</dl>" +
@@ -376,6 +384,7 @@
       "<tbody>" + rows + "</tbody>" +
       '<tfoot><tr><th scope="row">合計</th><td></td><td class="num">' + s.totalQty + '</td><td class="num">' + L.formatYen(s.totalAmount) + "</td></tr></tfoot>" +
       "</table></div>" +
+      renderDeductions(d) +
       '<h2 class="section-title">販売の履歴</h2>' +
       (history ? '<ol class="sales">' + history + "</ol>" : '<p class="empty">まだ販売の記録はありません。「販売」で商品をタップして記録してください。</p>') +
       "</div>"
@@ -383,6 +392,69 @@
   }
 
   // 集計の画面を書類として印刷する（印刷の画面で「PDF に保存」を選ぶと PDF になる）
+  // 差し引かれる金額の欄（一覧と追加のフォーム）。d は L.summarizeDeductions の結果
+  // 画面では差し引き後の金額は出さない（書類のときだけ出す）
+  function renderDeductions(d) {
+    const rows = d.lines
+      .map(
+        (l) =>
+          '<tr><th scope="row">' + esc(l.label) + "</th>" +
+          '<td class="num">' + (l.kind === "percent" ? "売上の " + l.value + "%" : L.formatYen(l.value)) + "</td>" +
+          '<td class="num">−' + L.formatYen(l.amount) + "</td>" +
+          '<td class="num screen-only"><button type="button" class="btn-text" data-action="remove-deduction" data-id="' +
+          esc(l.id) + '" aria-label="' + esc(l.label) + 'を消す">消す</button></td></tr>',
+      )
+      .join("");
+    const table = rows
+      ? '<div class="table-wrap"><table class="summary-table">' +
+        '<thead><tr><th scope="col">名前</th><th scope="col" class="num">内容</th><th scope="col" class="num">金額</th><th class="screen-only"></th></tr></thead>' +
+        "<tbody>" + rows + "</tbody>" +
+        '<tfoot><tr><th scope="row">差し引き合計</th><td></td><td class="num">−' + L.formatYen(d.total) + '</td><td class="screen-only"></td></tr>' +
+        '<tr class="print-only-row"><th scope="row">差し引き後</th><td></td><td class="num">' + L.formatYen(d.net) + '</td><td class="screen-only"></td></tr></tfoot>' +
+        "</table></div>"
+      : '<p class="empty screen-only">出店料や手数料など、売上から差し引かれる金額をここに追加します。</p>';
+    const f = deductionDraft;
+    const errors = f.errors.length
+      ? '<ul class="errors" role="alert">' + f.errors.map((e) => "<li>" + esc(e) + "</li>").join("") + "</ul>"
+      : "";
+    const form =
+      '<form class="deduct-form screen-only" id="deduction-form" novalidate>' +
+      errors +
+      '<input class="input deduct-label" data-ded-field="label" value="' + esc(f.label) +
+      '" placeholder="名前（例: 出店料）" aria-label="差し引きの名前" autocomplete="off" />' +
+      '<select class="input" data-ded-field="kind" aria-label="差し引きの種類">' +
+      '<option value="yen"' + (f.kind === "yen" ? " selected" : "") + ">金額（円）</option>" +
+      '<option value="percent"' + (f.kind === "percent" ? " selected" : "") + ">売上の %</option></select>" +
+      '<input class="input deduct-value" data-ded-field="valueText" value="' + esc(f.valueText) + '" placeholder="' +
+      (f.kind === "percent" ? "例: 10" : "例: 3000") + '" inputmode="decimal" aria-label="' +
+      (f.kind === "percent" ? "割合（%）" : "金額（円）") + '" autocomplete="off" />' +
+      '<button type="submit" class="btn">追加</button>' +
+      "</form>";
+    return (
+      '<section class="deduct-section' + (rows ? "" : " is-empty") + '">' +
+      '<h2 class="section-title">差し引かれる金額</h2>' +
+      table +
+      form +
+      "</section>"
+    );
+  }
+
+  function blankDeduction() {
+    return { label: "", kind: "yen", valueText: "", errors: [] };
+  }
+
+  // 差し引きを追加する（フォームの「追加」）
+  function saveDeduction(event) {
+    deductionDraft.errors = L.validateDeduction(deductionDraft);
+    if (deductionDraft.errors.length === 0) {
+      replaceEvent(L.addDeduction(event, deductionDraft, S.makeId));
+      deductionDraft = blankDeduction();
+    }
+    render();
+    const focusTarget = app.querySelector(deductionDraft.errors.length ? ".deduct-form .errors" : ".deduct-label");
+    if (focusTarget) focusTarget.scrollIntoView({ block: "center" });
+  }
+
   // 作成日時・ファイル名は beforeprint で入れる（ブラウザのメニューや Ctrl+P で印刷したときも入るように）
   function printReport() {
     window.print();
@@ -432,6 +504,12 @@
         replaceEvent(L.removeSale(event, sale.id));
         render();
       }
+    } else if (action === "remove-deduction") {
+      const item = (event.deductions || []).find((x) => x.id === target.dataset.id);
+      if (item && confirm("差し引き「" + item.label + "」を消しますか？")) {
+        replaceEvent(L.removeDeduction(event, item.id));
+        render();
+      }
     } else if (action === "print") {
       printReport();
     } else if (action === "add-row") {
@@ -455,7 +533,23 @@
   });
 
   // 設定画面の入力を draft に覚えておく（画面は書き直さない＝入力中の文字が消えない）
+  // 差し引きのフォームの入力を覚える（選択肢は input と change のどちらで来ても受け取る）
+  function onDeductionInput(e) {
+    const dedField = e.target.dataset.dedField;
+    if (!dedField) return false;
+    deductionDraft[dedField] = e.target.value;
+    if (dedField === "kind") {
+      // 種類を変えたら、入力欄の例の表示を変える
+      const valueInput = app.querySelector(".deduct-value");
+      valueInput.placeholder = e.target.value === "percent" ? "例: 10" : "例: 3000";
+      valueInput.setAttribute("aria-label", e.target.value === "percent" ? "割合（%）" : "金額（円）");
+    }
+    return true;
+  }
+  app.addEventListener("change", onDeductionInput);
+
   app.addEventListener("input", (e) => {
+    if (onDeductionInput(e)) return;
     const field = e.target.dataset.field;
     if (!field || !draft) return;
     if (field === "name") draft.name = e.target.value;
@@ -477,11 +571,17 @@
 
   app.addEventListener("submit", (e) => {
     e.preventDefault();
-    saveSetup();
+    if (e.target.id === "deduction-form") {
+      const route = parseRoute();
+      saveDeduction(findEvent(route.eventId));
+    } else {
+      saveSetup();
+    }
   });
 
   window.addEventListener("hashchange", () => {
     hideToast();
+    deductionDraft = blankDeduction(); // 別の画面に移ったら、差し引きの入力中の内容は捨てる
     render();
     window.scrollTo(0, 0);
   });
