@@ -276,3 +276,162 @@ test("isValidEvents は壊れたデータを見分ける", () => {
   assert.equal(L.isValidEvents([{ id: "a" }]), false);
   assert.equal(L.isValidEvents(null), false);
 });
+
+// ---- 番号札 ----
+
+// 番号札を使う出店（番号は ticketText で指定）
+function ticketEvent(ticketText) {
+  return L.createEvent(
+    {
+      name: "番号札のテスト",
+      date: "2026-12-06",
+      products: [{ name: "ラテ", priceText: "500" }],
+      ticketsEnabled: true,
+      ticketText: ticketText,
+    },
+    idMaker(),
+    new Date("2026-12-06T09:00:00Z"),
+  );
+}
+
+// 1点の販売を記録して、新しい出店データを返す
+function sellOne(event, ids) {
+  return L.addSale(event, { [event.products[0].id]: 1 }, ids, new Date("2026-12-06T10:00:00Z"));
+}
+
+function lastTicket(event) {
+  return event.sales[event.sales.length - 1].ticket;
+}
+
+test("parseTicketNumbers は範囲と区切りを読み取り、小さい順にする", () => {
+  assert.deepEqual(L.parseTicketNumbers("1-10").numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(L.parseTicketNumbers("1-3,5-11").numbers, [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(L.parseTicketNumbers("１〜３、 ７ 5").numbers, [1, 2, 3, 5, 7]);
+  assert.deepEqual(L.parseTicketNumbers("3~4, 1-3").numbers, [1, 2, 3, 4]); // 重なりは1つにする
+  assert.equal(L.parseTicketNumbers("1-10").error, null);
+});
+
+test("parseTicketNumbers は読めない入力をエラーにする", () => {
+  assert.notEqual(L.parseTicketNumbers("").error, null);
+  assert.notEqual(L.parseTicketNumbers("a-3").error, null);
+  assert.notEqual(L.parseTicketNumbers("5-2").error, null); // 大きい番号が先
+  assert.notEqual(L.parseTicketNumbers("0-3").error, null); // 0 は使えない
+  assert.notEqual(L.parseTicketNumbers("1-5000").error, null); // 多すぎる・大きすぎる
+  assert.notEqual(L.parseTicketNumbers("1--3").error, null);
+});
+
+test("formatTicketNumbers は連続した番号をまとめる", () => {
+  assert.equal(L.formatTicketNumbers([1, 2, 3, 5, 6, 7, 9]), "1-3, 5-7, 9");
+  assert.equal(L.formatTicketNumbers([4]), "4");
+  assert.equal(L.formatTicketNumbers([]), "");
+});
+
+test("validateSetup は番号札を使うときだけ番号を確かめる", () => {
+  const base = { name: "マルシェ", date: "2026-12-06", products: [{ name: "ラテ", priceText: "500" }] };
+  assert.deepEqual(L.validateSetup(Object.assign({}, base, { ticketsEnabled: false, ticketText: "abc" })), []);
+  assert.equal(L.validateSetup(Object.assign({}, base, { ticketsEnabled: true, ticketText: "abc" })).length, 1);
+  assert.deepEqual(L.validateSetup(Object.assign({}, base, { ticketsEnabled: true, ticketText: "1-10" })), []);
+});
+
+test("番号札を使わない出店の販売には番号が付かない", () => {
+  const event = sellOne(sampleEvent(), idMaker());
+  assert.equal(L.ticketsEnabled(event), false);
+  assert.equal("ticket" in event.sales[0], false);
+  assert.deepEqual(L.waitingSales(event), []);
+  // 古い記録（tickets がない）も「使わない」として扱う
+  const old = Object.assign({}, sampleEvent());
+  delete old.tickets;
+  assert.equal(L.ticketsEnabled(old), false);
+  assert.equal(L.nextTicket(old), null);
+});
+
+test("記録すると、空いている一番小さい番号が順に付く", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3, 5");
+  event = sellOne(event, ids);
+  event = sellOne(event, ids);
+  event = sellOne(event, ids);
+  event = sellOne(event, ids);
+  assert.deepEqual(event.sales.map((s) => s.ticket), [1, 2, 3, 5]);
+  assert.equal(L.waitingSales(event).length, 4);
+});
+
+test("提供完了にした番号は、また使える", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = sellOne(event, ids); // 3
+  event = L.serveSale(event, event.sales[1].id, new Date("2026-12-06T10:05:00Z")); // 2 を提供
+  assert.equal(event.sales[1].servedAt, "2026-12-06T10:05:00.000Z");
+  assert.deepEqual(L.waitingSales(event).map((s) => s.ticket), [1, 3]);
+  assert.equal(L.nextTicket(event), 2);
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 2);
+});
+
+test("販売を取り消すと、その番号は空く", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = L.removeSale(event, event.sales[0].id);
+  assert.equal(L.nextTicket(event), 1);
+});
+
+test("番号が全部使われているときは、番号なし（null）で記録する", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-2");
+  event = sellOne(event, ids);
+  event = sellOne(event, ids);
+  assert.equal(L.nextTicket(event), null);
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), null);
+  // 番号なしの注文も提供待ちに並ぶ
+  assert.equal(L.waitingSales(event).length, 3);
+});
+
+test("unserveSale は提供待ちに戻す。番号がもう使われていたら null", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-2");
+  event = sellOne(event, ids); // 1
+  const first = event.sales[0].id;
+  event = L.serveSale(event, first);
+  const back = L.unserveSale(event, first);
+  assert.equal(back.sales[0].servedAt, undefined);
+  assert.equal(L.waitingSales(back).length, 1);
+  // 1 番が次の注文に使われたあとは、戻せない
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 1);
+  assert.equal(L.unserveSale(event, first), null);
+});
+
+test("設定を変えて番号札をやめても、番号は覚えておき、提供待ちは残る", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids);
+  event = L.updateEventSetup(
+    event,
+    { name: "番号札のテスト", date: "2026-12-06", products: [{ id: event.products[0].id, name: "ラテ", priceText: "500" }], ticketsEnabled: false, ticketText: "1-3" },
+    ids,
+  );
+  assert.deepEqual(event.tickets, { enabled: false, numbers: [1, 2, 3] });
+  assert.equal(L.waitingSales(event).length, 1);
+  event = sellOne(event, ids);
+  assert.equal("ticket" in event.sales[1], false);
+});
+
+test("parseTicketNumbers は範囲の記号の前後の空白を受け付ける", () => {
+  assert.deepEqual(L.parseTicketNumbers("1 - 3, 5 〜 7").numbers, [1, 2, 3, 5, 6, 7]);
+});
+
+test("番号札を使わないとき、番号の入力が読めなければ前の番号を残す", () => {
+  const ids = idMaker();
+  const event = ticketEvent("1-3, 5");
+  const updated = L.updateEventSetup(
+    event,
+    { name: "番号札のテスト", date: "2026-12-06", products: [{ id: event.products[0].id, name: "ラテ", priceText: "500" }], ticketsEnabled: false, ticketText: "abc" },
+    ids,
+  );
+  assert.deepEqual(updated.tickets, { enabled: false, numbers: [1, 2, 3, 5] });
+});

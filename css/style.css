@@ -467,6 +467,154 @@ a {
   border-bottom-color: var(--text);
 }
 
+/* 提供待ちの件数（タブの横の小さな丸） */
+.tab-count {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--text);
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+  vertical-align: 0.1em;
+}
+
+/* ---- 設定画面: 番号札（使う／使わないの切り替え） ---- */
+.tickets-setup {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+.segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 10px;
+  background: #e7e8e4;
+}
+
+.segment {
+  position: relative;
+}
+
+/* ラジオボタンの丸は隠し、文字の面をボタンに見せる */
+.segment input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segment span {
+  display: block;
+  padding: 10px 0;
+  border-radius: 8px;
+  color: var(--text-soft);
+  font-weight: 700;
+  text-align: center;
+}
+
+.segment input:checked + span {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(38, 40, 44, 0.15);
+}
+
+.segment input:focus-visible + span {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ticket-numbers {
+  margin: 14px 0 0;
+}
+
+.tickets-setup .hint {
+  margin-top: 6px;
+}
+
+/* ---- 提供待ち ---- */
+.waiting-next {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.orders {
+  list-style: none;
+  padding: 0;
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.order {
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.order.is-selected {
+  border-color: var(--text);
+}
+
+.order-main {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.order-ticket {
+  font-size: 1.7rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.order-ticket.is-none {
+  font-size: 0.95rem;
+  color: var(--text-soft);
+}
+
+.order-lines {
+  overflow-wrap: anywhere;
+}
+
+.order-time {
+  color: var(--text-soft);
+  font-size: 0.9rem;
+}
+
+.btn-serve {
+  display: flex;
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
+  border-color: var(--text);
+  background: var(--text);
+  color: #fff;
+}
+
+/* 履歴の番号 */
+.sale-ticket {
+  margin-right: 8px;
+  font-weight: 700;
+}
+
 .page-sell {
   padding-bottom: calc(var(--cartbar-h) + 32px + env(safe-area-inset-bottom));
 }
@@ -701,7 +849,16 @@ a {
   animation: toast-in 160ms ease-out;
 }
 
+/* 番号札の番号（大きく出す） */
+.toast-lead {
+  font-size: 1.6rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .toast button {
+  flex: none; /* 「取り消す」が縦に折り返さないように */
+  white-space: nowrap;
   min-height: 40px;
   padding: 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.6);

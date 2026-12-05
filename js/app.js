@@ -3,6 +3,7 @@
 //   #/                 … ホーム（出店の一覧）
 //   #/new              … 新しい出店の設定
 //   #/event/<id>       … 販売（商品をタップして記録する）
+//   #/event/<id>/waiting … 提供待ち（番号札を使う出店）
 //   #/event/<id>/summary … 集計と販売の履歴
 //   #/event/<id>/edit  … 出店の設定を変える
 (function () {
@@ -21,6 +22,7 @@
   let draftRoute = ""; // draft がどの画面のものか
   let deductionDraft = { label: "", kind: "yen", valueText: "", errors: [] }; // 差し引きの入力中の内容
   let toastTimer = null;
+  let selectedWaitingId = null; // 提供待ちの画面で、タップして選んだ注文（「提供完了」ボタンを出す）
   // ネットなしで使う準備の状態（ホームの下に出す）
   //   "none" … ファイルを直接開いている（PC 用。準備は要らない）/ "preparing" … 準備中 / "ready" … 準備できた / "failed" … 失敗
   let offlineStatus = "none";
@@ -69,10 +71,13 @@
     commit(events.map((e) => (e.id === updated.id ? updated : e)));
   }
 
-  // 下に短いお知らせを出す。action を渡すとボタンが付く
-  function showToast(message, action) {
+  // 下に短いお知らせを出す。action を渡すとボタンが付く。lead を渡すと、前に大きな文字で出す（番号札の番号）
+  function showToast(message, action, lead) {
     clearTimeout(toastTimer);
-    toast.innerHTML = "<span>" + esc(message) + "</span>" + (action ? '<button type="button">' + esc(action.label) + "</button>" : "");
+    toast.innerHTML =
+      (lead ? '<strong class="toast-lead">' + esc(lead) + "</strong>" : "") +
+      "<span>" + esc(message) + "</span>" +
+      (action ? '<button type="button">' + esc(action.label) + "</button>" : "");
     toast.hidden = false;
     if (action) {
       toast.querySelector("button").addEventListener("click", () => {
@@ -94,7 +99,8 @@
     const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
     if (parts[0] === "new") return { name: "setup" };
     if (parts[0] === "event" && parts[1]) {
-      const view = parts[2] === "summary" ? "summary" : parts[2] === "edit" ? "setup" : "sell";
+      const views = { summary: "summary", edit: "setup", waiting: "waiting" };
+      const view = views[parts[2]] || "sell";
       return { name: view, eventId: parts[1] };
     }
     return { name: "home" };
@@ -111,6 +117,7 @@
     if (route.name === "setup") app.innerHTML = renderSetup(event);
     else if (route.name === "sell") app.innerHTML = renderSell(event);
     else if (route.name === "summary") app.innerHTML = renderSummary(event);
+    else if (route.name === "waiting") app.innerHTML = renderWaiting(event);
     else app.innerHTML = renderHome();
     document.title = event ? event.name + " | 翠咲コーヒー 出店帳" : "翠咲コーヒー 出店帳";
   }
@@ -166,6 +173,33 @@
     return { name: "", priceText: "" };
   }
 
+  const DEFAULT_TICKET_TEXT = "1-10"; // 番号札の番号の、最初に入っている値
+
+  // 出店の番号札の番号を、入力欄用の文字にする（覚えている番号がなければ最初の値）
+  function ticketTextOf(event) {
+    const numbers = event.tickets ? event.tickets.numbers : [];
+    return numbers.length ? L.formatTicketNumbers(numbers) : DEFAULT_TICKET_TEXT;
+  }
+
+  // 番号札の欄（使う／使わないの切り替えと、番号の入力）
+  function renderTicketSetup() {
+    const on = draft.ticketsEnabled;
+    const option = (value, label) =>
+      '<label class="segment"><input type="radio" name="tickets" data-field="tickets" value="' + value + '"' +
+      ((value === "on") === on ? " checked" : "") + " /><span>" + label + "</span></label>";
+    return (
+      '<fieldset class="tickets-setup"><legend class="field-label">番号札</legend>' +
+      '<div class="segments">' + option("off", "使わない") + option("on", "使う") + "</div>" +
+      (on
+        ? '<label class="field ticket-numbers"><span class="field-label">使う番号</span>' +
+          '<input class="input" data-field="ticketText" value="' + esc(draft.ticketText) +
+          '" placeholder="例: 1-10" autocomplete="off" /></label>' +
+          '<p class="hint">「1-10」や「1-3, 5-11」のように入れます。記録すると、空いている小さい番号から順に付きます。</p>'
+        : "") +
+      "</fieldset>"
+    );
+  }
+
   // 設定画面に入ったときに、入力用の内容を用意する
   function prepareDraft(event) {
     const route = location.hash;
@@ -176,10 +210,19 @@
         name: event.name,
         date: event.date,
         products: event.products.map((p) => ({ id: p.id, name: p.name, priceText: String(p.price) })),
+        ticketsEnabled: L.ticketsEnabled(event),
+        ticketText: ticketTextOf(event),
         errors: [],
       };
     } else {
-      draft = { name: "", date: L.todayString(), products: [blankRow(), blankRow(), blankRow()], errors: [] };
+      draft = {
+        name: "",
+        date: L.todayString(),
+        products: [blankRow(), blankRow(), blankRow()],
+        ticketsEnabled: false,
+        ticketText: DEFAULT_TICKET_TEXT,
+        errors: [],
+      };
     }
   }
 
@@ -226,6 +269,7 @@
       '<button type="button" class="btn btn-ghost" data-action="add-row">商品を追加</button>' +
       (isNew ? "" : '<p class="hint">値段を変えても、記録済みの販売は売ったときの値段のままです。</p>') +
       "</fieldset>" +
+      renderTicketSetup() +
       '<button type="submit" class="btn btn-primary btn-wide">' + (isNew ? "保存して販売を始める" : "保存する") + "</button>" +
       (isNew ? "" : '<button type="button" class="btn btn-danger" data-action="delete-event">この出店を削除</button>') +
       "</form>"
@@ -272,9 +316,25 @@
       (d.lines.length ? '<p class="running-deduct">差し引き −' + L.formatYen(d.total) + "</p>" : "") +
       '<nav class="tabs" aria-label="画面の切り替え">' +
       '<a href="' + base + '"' + (tab === "sell" ? ' aria-current="page"' : "") + ">販売</a>" +
+      waitingTab(event, tab, base) +
       '<a href="' + base + '/summary"' + (tab === "summary" ? ' aria-current="page"' : "") + ">集計と履歴</a>" +
       "</nav>"
     );
+  }
+
+  function waitingTab(event, tab, base) {
+    const count = L.waitingSales(event).length;
+    if (!L.ticketsEnabled(event) && count === 0) return "";
+    return (
+      '<a href="' + base + '/waiting"' + (tab === "waiting" ? ' aria-current="page"' : "") + ">提供待ち" +
+      (count ? '<span class="tab-count" aria-label="' + count + '件">' + count + "</span>" : "") +
+      "</a>"
+    );
+  }
+
+  // 番号の表示（番号がなかった注文は「番号なし」）
+  function ticketLabel(ticket) {
+    return ticket === null ? "番号なし" : ticket + "番";
   }
 
   function renderSell(event) {
@@ -326,7 +386,13 @@
     replaceEvent(updated);
     carts[event.id] = {};
     render();
-    showToast("記録しました " + total.qty + "点 " + L.formatYen(total.amount), {
+    // 番号札を使う出店では、番号を大きく出す（空きがなかったときは、そのことを知らせる）
+    const hasTicket = sale.ticket !== undefined;
+    const lead = hasTicket ? (sale.ticket === null ? "番号なし" : sale.ticket + "番です") : "";
+    const message =
+      (hasTicket && sale.ticket === null ? "空いている番号札がないので、番号なしで記録しました " : "記録しました ") +
+      total.qty + "点 " + L.formatYen(total.amount);
+    showToast(message, {
       label: "取り消す",
       run: () => {
         // 記録を取り消し、カゴに戻す（個数を直してから記録し直せるように）
@@ -336,6 +402,68 @@
         const back = {};
         sale.lines.forEach((l) => (back[l.productId] = l.qty));
         carts[event.id] = back;
+        render();
+      },
+    }, lead);
+  }
+
+  // ---- 提供待ち ----
+
+  function renderWaiting(event) {
+    const waiting = L.waitingSales(event);
+    const next = L.nextTicket(event);
+    const items = waiting
+      .map((sale) => {
+        const selected = sale.id === selectedWaitingId;
+        return (
+          '<li class="order' + (selected ? " is-selected" : "") + '">' +
+          '<button type="button" class="order-main" data-action="select-order" data-id="' + esc(sale.id) +
+          '" aria-expanded="' + selected + '">' +
+          '<span class="order-ticket' + (sale.ticket === null ? " is-none" : "") + '">' + esc(ticketLabel(sale.ticket)) + "</span>" +
+          '<span class="order-lines">' + sale.lines.map((l) => esc(l.name) + " ×" + l.qty).join("<br />") + "</span>" +
+          '<span class="order-time">' + formatTime(sale.at) + "</span>" +
+          "</button>" +
+          (selected
+            ? '<button type="button" class="btn btn-serve" data-action="serve" data-id="' + esc(sale.id) + '">提供完了</button>'
+            : "") +
+          "</li>"
+        );
+      })
+      .join("");
+    const nextText = !L.ticketsEnabled(event)
+      ? "この出店は番号札を使わない設定です。"
+      : next === null
+        ? "空いている番号札がありません。"
+        : "次の番号札: " + next + "番";
+    return (
+      eventHeader(event, "waiting") +
+      '<div class="page page-waiting">' +
+      '<p class="waiting-next">' + esc(nextText) + "</p>" +
+      (items
+        ? '<p class="hint">注文をタップすると「提供完了」が出ます。</p><ol class="orders">' + items + "</ol>"
+        : '<p class="empty">提供待ちの注文はありません。</p>') +
+      "</div>"
+    );
+  }
+
+  // 提供完了にする（その番号はまた使えるようになる）。間違えたとき用に「元に戻す」を出す
+  function serveOrder(event, saleId) {
+    const sale = event.sales.find((s) => s.id === saleId);
+    if (!sale) return;
+    replaceEvent(L.serveSale(event, saleId));
+    selectedWaitingId = null;
+    render();
+    showToast(ticketLabel(sale.ticket) + "を提供完了にしました", {
+      label: "元に戻す",
+      run: () => {
+        const current = findEvent(event.id);
+        if (!current) return;
+        const back = L.unserveSale(current, saleId);
+        if (!back) {
+          showToast(ticketLabel(sale.ticket) + "はもう次の注文に使われているので、戻せません");
+          return;
+        }
+        replaceEvent(back);
         render();
       },
     });
@@ -362,7 +490,9 @@
         return (
           '<li class="sale">' +
           '<span class="sale-time">' + formatTime(sale.at) + "</span>" +
-          '<span class="sale-lines">' + sale.lines.map((l) => esc(l.name) + " ×" + l.qty).join("、") + "</span>" +
+          '<span class="sale-lines">' +
+          (sale.ticket !== undefined ? '<span class="sale-ticket screen-only">' + esc(ticketLabel(sale.ticket)) + "</span>" : "") +
+          sale.lines.map((l) => esc(l.name) + " ×" + l.qty).join("、") + "</span>" +
           '<span class="sale-amount">' + L.formatYen(t.amount) + "</span>" +
           '<button type="button" class="btn-text" data-action="remove-sale" data-id="' + esc(sale.id) + '">取り消す</button>' +
           "</li>"
@@ -512,6 +642,14 @@
       render();
     } else if (action === "record") {
       recordSale(event);
+    } else if (action === "select-order") {
+      // もう一度タップしたら閉じる
+      selectedWaitingId = selectedWaitingId === target.dataset.id ? null : target.dataset.id;
+      render();
+      const again = app.querySelector('[data-action="select-order"][data-id="' + CSS.escape(target.dataset.id) + '"]');
+      if (again) again.focus();
+    } else if (action === "serve") {
+      serveOrder(event, target.dataset.id);
     } else if (action === "remove-sale") {
       const sale = event.sales.find((s) => s.id === target.dataset.id);
       const t = L.linesTotal(sale.lines);
@@ -571,6 +709,14 @@
     else if (field === "date") draft.date = e.target.value;
     else if (field === "pname") draft.products[Number(e.target.dataset.index)].name = e.target.value;
     else if (field === "pprice") draft.products[Number(e.target.dataset.index)].priceText = e.target.value;
+    else if (field === "ticketText") draft.ticketText = e.target.value;
+    else if (field === "tickets") {
+      // 使う／使わないを切り替えたら、番号の入力欄を出し入れする
+      draft.ticketsEnabled = e.target.value === "on";
+      render();
+      const checked = app.querySelector('[data-field="tickets"]:checked');
+      if (checked) checked.focus();
+    }
   });
 
   // 前の出店の商品をコピーする
@@ -580,6 +726,9 @@
     draft.products = from
       ? from.products.map((p) => ({ name: p.name, priceText: String(p.price) }))
       : [blankRow(), blankRow(), blankRow()];
+    // 番号札の設定もコピーする
+    draft.ticketsEnabled = from ? L.ticketsEnabled(from) : false;
+    draft.ticketText = from ? ticketTextOf(from) : DEFAULT_TICKET_TEXT;
     render();
     app.querySelector('[data-action="copy-from"]').value = e.target.value;
   });
@@ -596,6 +745,7 @@
 
   window.addEventListener("hashchange", () => {
     hideToast();
+    selectedWaitingId = null;
     deductionDraft = blankDeduction(); // 別の画面に移ったら、差し引きの入力中の内容は捨てる
     render();
     window.scrollTo(0, 0);

@@ -25,8 +25,105 @@
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
+  // ---- 番号札 ----
+  // event.tickets = { enabled: true, numbers: [1, 2, 3, 5, 6] }（古い記録にはないので、ないときは「使わない」）
+  // 番号札を使う出店の販売には sale.ticket（番号。空きがなかったときは null）が入る。
+  // 提供が終わると sale.servedAt（時刻）が入る。ticket があって servedAt がない販売が「提供待ち」。
+
+  const TICKET_MAX = 999; // 番号の上限
+  const TICKET_COUNT_MAX = 300; // 番号の数の上限（打ち間違いで何万個も作らないように）
+
+  // 「1-3, 5-11」のような文字を、番号の配列 [1,2,3,5,...,11] にする（小さい順・重なりなし）
+  // 全角数字、「〜」「~」「ー」などの区切り、「、」「,」「空白」で区切ったものも受け付ける
+  // { numbers, error } を返す（error は問題がなければ null）
+  function parseTicketNumbers(text) {
+    const normalized = String(text || "")
+      .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/[〜～~ー－−‐―]/g, "-") // 範囲の記号を「-」にそろえる
+      .replace(/\s*-\s*/g, "-") // 「1 - 10」のような、記号の前後の空白を取る
+      .replace(/[、，,・\s]+/g, ",") // 区切りを「,」にそろえる
+      .replace(/^,+|,+$/g, "");
+    if (!normalized) return { numbers: [], error: "番号札の番号を入れてください（例: 1-10）。" };
+    const set = new Set();
+    for (const part of normalized.split(",")) {
+      const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+      if (!m) return { numbers: [], error: "番号札の「" + part + "」が読み取れません（例: 1-3, 5-11）。" };
+      const from = Number(m[1]);
+      const to = m[2] === undefined ? from : Number(m[2]);
+      if (from < 1 || to > TICKET_MAX) return { numbers: [], error: "番号札の番号は 1〜" + TICKET_MAX + " で入れてください。" };
+      if (from > to) return { numbers: [], error: "番号札の「" + part + "」は、小さい番号から先に書いてください。" };
+      if (to - from + 1 > TICKET_COUNT_MAX) return { numbers: [], error: "番号札は " + TICKET_COUNT_MAX + " 個までにしてください。" };
+      for (let n = from; n <= to; n++) set.add(n);
+    }
+    if (set.size > TICKET_COUNT_MAX) return { numbers: [], error: "番号札は " + TICKET_COUNT_MAX + " 個までにしてください。" };
+    return { numbers: Array.from(set).sort((a, b) => a - b), error: null };
+  }
+
+  // 番号の配列を「1-3, 5-11」の形の文字にする（設定画面に表示するため）
+  function formatTicketNumbers(numbers) {
+    const parts = [];
+    let i = 0;
+    while (i < numbers.length) {
+      let j = i;
+      while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+      parts.push(i === j ? String(numbers[i]) : numbers[i] + "-" + numbers[j]);
+      i = j + 1;
+    }
+    return parts.join(", ");
+  }
+
+  // この出店で番号札を使うか
+  function ticketsEnabled(event) {
+    return Boolean(event.tickets && event.tickets.enabled);
+  }
+
+  // 提供待ちの販売（記録した順）
+  function waitingSales(event) {
+    return event.sales.filter((s) => s.ticket !== undefined && !s.servedAt);
+  }
+
+  // 次に渡す番号（使われていない番号のうち一番小さいもの）。空きがなければ null
+  function nextTicket(event) {
+    if (!ticketsEnabled(event)) return null;
+    const used = new Set(waitingSales(event).map((s) => s.ticket));
+    const free = event.tickets.numbers.find((n) => !used.has(n));
+    return free === undefined ? null : free;
+  }
+
+  // 提供完了にした、新しい出店データを返す
+  function serveSale(event, saleId, now) {
+    const at = (now || new Date()).toISOString();
+    return Object.assign({}, event, {
+      sales: event.sales.map((s) => (s.id === saleId ? Object.assign({}, s, { servedAt: at }) : s)),
+    });
+  }
+
+  // 提供完了を取り消して、提供待ちに戻す。その番号がもう別の注文に使われていたら null（番号が重なるため）
+  function unserveSale(event, saleId) {
+    const sale = event.sales.find((s) => s.id === saleId);
+    if (!sale) return null;
+    if (sale.ticket !== null && waitingSales(event).some((s) => s.ticket === sale.ticket)) return null;
+    return Object.assign({}, event, {
+      sales: event.sales.map((s) => {
+        if (s.id !== saleId) return s;
+        const copy = Object.assign({}, s);
+        delete copy.servedAt;
+        return copy;
+      }),
+    });
+  }
+
+  // 設定画面の入力から、番号札の設定を作る。使わないときも、番号は覚えておく（また使うときのため）
+  // 使わないときは番号を確かめないので、読めない入力なら、前に覚えていた番号（previous）をそのまま残す
+  function buildTickets(setup, previous) {
+    const parsed = parseTicketNumbers(setup.ticketText);
+    const kept = previous && Array.isArray(previous.numbers) ? previous.numbers : [];
+    return { enabled: Boolean(setup.ticketsEnabled), numbers: parsed.error ? kept : parsed.numbers };
+  }
+
   // 出店の設定（名前・日付・商品）を確かめる。問題があればメッセージの配列を返す（空なら OK）。
   // products は [{ name: "クッキー", priceText: "300" }] の形
+  // 番号札を使うとき（ticketsEnabled）は、ticketText（例: "1-10"）も確かめる
   function validateSetup(setup) {
     const errors = [];
     if (!setup.name || !setup.name.trim()) errors.push("出店名を入れてください。");
@@ -44,6 +141,10 @@
         seen.add(p.name.trim());
       }
     });
+    if (setup.ticketsEnabled) {
+      const parsed = parseTicketNumbers(setup.ticketText);
+      if (parsed.error) errors.push(parsed.error);
+    }
     return errors;
   }
 
@@ -63,16 +164,19 @@
       products: buildProducts(setup.products, makeId),
       sales: [],
       deductions: [],
+      tickets: buildTickets(setup),
       createdAt: (now || new Date()).toISOString(),
     };
   }
 
   // 出店の設定を変える（売上の記録は残す。記録には売ったときの名前・値段が入っているので変わらない）
+  // 番号札の設定を変えても、提供待ちの注文はそのまま残る
   function updateEventSetup(event, setup, makeId) {
     return Object.assign({}, event, {
       name: setup.name.trim(),
       date: setup.date,
       products: buildProducts(setup.products, makeId),
+      tickets: buildTickets(setup, event.tickets),
     });
   }
 
@@ -101,10 +205,12 @@
   }
 
   // カゴの中身を「1回の販売」として記録した、新しい出店データを返す。カゴが空なら null
+  // 番号札を使う出店では、空いている一番小さい番号を付ける（空きがなければ null＝番号なし）
   function addSale(event, cart, makeId, now) {
     const lines = cartLines(cart, event.products);
     if (lines.length === 0) return null;
     const sale = { id: makeId(), at: (now || new Date()).toISOString(), lines: lines };
+    if (ticketsEnabled(event)) sale.ticket = nextTicket(event);
     return Object.assign({}, event, { sales: event.sales.concat([sale]) });
   }
 
@@ -237,6 +343,13 @@
     parsePrice,
     todayString,
     validateSetup,
+    parseTicketNumbers,
+    formatTicketNumbers,
+    ticketsEnabled,
+    waitingSales,
+    nextTicket,
+    serveSale,
+    unserveSale,
     createEvent,
     updateEventSetup,
     changeCart,
