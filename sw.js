@@ -1,7 +1,7 @@
 // オフライン用（Web サーバーに置いたときだけ動く）。
 // 一度開くとファイルを端末に保存し、次からはネットがなくても開けるようにする。
 // ファイルを変えたら CACHE の番号を1つ上げる（古い保存を捨てて、新しいものを使わせるため）
-const CACHE = "popup-sales-v8";
+const CACHE = "popup-sales-v9";
 const FILES = [
   "./",
   "index.html",
@@ -14,8 +14,12 @@ const FILES = [
   "logo.jpeg",
 ];
 
+// 保存するときは、ブラウザが一時的に覚えているファイル（GitHub Pages では10分間）を使わず、
+// 必ずネットから取り直す（そうしないと、新しい版の中に古いファイルが入ってしまうことがある）
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: "reload" })))),
+  );
   self.skipWaiting();
 });
 

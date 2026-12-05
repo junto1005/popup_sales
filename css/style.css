@@ -193,6 +193,33 @@ a {
   color: #fff;
 }
 
+/* 新しい版のお知らせ（上の帯）。下までスクロールしていても見えるように、画面の上に固定する */
+.update-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+  background: var(--text);
+  color: #fff;
+  font-weight: 700;
+}
+
+.update-bar button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
 /* ---- ボタン ---- */
 .btn {
   display: inline-flex;
@@ -910,6 +937,7 @@ a {
   .cartbar,
   .toast,
   .notice,
+  .update-bar,
   .screen-only,
   .btn-text {
     display: none !important;

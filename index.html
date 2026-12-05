@@ -12,6 +12,11 @@
   <body>
     <!-- 保存できないときなどのお知らせ -->
     <div id="notice" class="notice" role="alert" hidden></div>
+    <!-- 新しい版が届いたときのお知らせ（「更新する」で読み込み直す） -->
+    <div id="update-bar" class="update-bar" role="status" hidden>
+      <span>新しい版があります</span>
+      <button type="button" id="update-button">更新する</button>
+    </div>
     <!-- 画面の中身は js/app.js が書き込む -->
     <main id="app"></main>
     <!-- 記録したときの短いお知らせ（取り消しボタン付き） -->

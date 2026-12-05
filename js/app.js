@@ -766,8 +766,28 @@
 
   if (location.protocol.startsWith("http") && "serviceWorker" in navigator) {
     setOfflineStatus("preparing");
-    navigator.serviceWorker.register("sw.js").catch(() => setOfflineStatus("failed"));
+    // すでに前の版が動いていたか（初めて開いたときは、更新のお知らせを出さない）
+    // 初めて開いた画面も、最初の切り替わり（準備ができて動き出したとき）のあとは「動いていた」にする
+    // （開いたままの間に新しい版が出たときも、お知らせを出すため）
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker
+      .register("sw.js")
+      .then((registration) => {
+        // ほかのアプリから戻ってきたときにも、新しい版がないか確かめる
+        // （ホーム画面のアプリは閉じずに残っていることが多く、開き直しても確かめないことがあるため）
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") registration.update().catch(() => {}); // ネットがないときは何もしない
+        });
+      })
+      .catch(() => setOfflineStatus("failed"));
     // ready は、ファイルの保存が終わって Service Worker が動き出したときに進む
     navigator.serviceWorker.ready.then(() => setOfflineStatus("ready"));
+    // 新しい版の保存が終わって切り替わったら、上にお知らせを出す。
+    // 販売の途中で勝手に読み込み直すと入力中のカゴが消えるので、「更新する」を押したときだけ読み込み直す
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController) document.getElementById("update-bar").hidden = false;
+      hadController = true;
+    });
+    document.getElementById("update-button").addEventListener("click", () => location.reload());
   }
 })();
