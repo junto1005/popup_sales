@@ -1,7 +1,7 @@
 // オフライン用（Web サーバーに置いたときだけ動く）。
 // 一度開くとファイルを端末に保存し、次からはネットがなくても開けるようにする。
 // ファイルを変えたら CACHE の番号を1つ上げる（古い保存を捨てて、新しいものを使わせるため）
-const CACHE = "popup-sales-v7";
+const CACHE = "popup-sales-v8";
 const FILES = [
   "./",
   "index.html",

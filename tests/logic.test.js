@@ -345,7 +345,7 @@ test("番号札を使わない出店の販売には番号が付かない", () =>
   assert.equal(L.nextTicket(old), null);
 });
 
-test("記録すると、空いている一番小さい番号が順に付く", () => {
+test("記録すると、番号が順に付く", () => {
   const ids = idMaker();
   let event = ticketEvent("1-3, 5");
   event = sellOne(event, ids);
@@ -356,27 +356,75 @@ test("記録すると、空いている一番小さい番号が順に付く", ()
   assert.equal(L.waitingSales(event).length, 4);
 });
 
-test("提供完了にした番号は、また使える", () => {
+test("提供完了にした番号は、一周するまで使わない", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids); // 1
+  event = L.serveSale(event, event.sales[0].id, new Date("2026-12-06T10:05:00Z")); // 1 を提供
+  assert.equal(event.sales[0].servedAt, "2026-12-06T10:05:00.000Z");
+  assert.deepEqual(L.waitingSales(event), []);
+  // 1 は空いたが、続きの 2 → 3 を先に使い、そのあと最初に戻って 1
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 2);
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 3);
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 1);
+});
+
+test("一周したとき、提供待ちの番号は飛ばす", () => {
   const ids = idMaker();
   let event = ticketEvent("1-3");
   event = sellOne(event, ids); // 1
   event = sellOne(event, ids); // 2
   event = sellOne(event, ids); // 3
-  event = L.serveSale(event, event.sales[1].id, new Date("2026-12-06T10:05:00Z")); // 2 を提供
-  assert.equal(event.sales[1].servedAt, "2026-12-06T10:05:00.000Z");
+  event = L.serveSale(event, event.sales[1].id); // 2 だけ提供
   assert.deepEqual(L.waitingSales(event).map((s) => s.ticket), [1, 3]);
   assert.equal(L.nextTicket(event), 2);
-  event = sellOne(event, ids);
-  assert.equal(lastTicket(event), 2);
 });
 
-test("販売を取り消すと、その番号は空く", () => {
+test("飛び飛びの番号でも、続きから順に付く", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-2, 5");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = L.serveSale(event, event.sales[0].id); // 1 を提供
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 5);
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 1);
+});
+
+test("設定で番号を変えて、最後の番号が入っていなくても続きから付く", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-10");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = sellOne(event, ids); // 3
+  event = L.serveSale(event, event.sales[0].id);
+  event = L.serveSale(event, event.sales[1].id);
+  event = L.serveSale(event, event.sales[2].id);
+  event = Object.assign({}, event, { tickets: { enabled: true, numbers: [1, 2, 5, 6] } });
+  assert.equal(L.nextTicket(event), 5); // 3 より大きい最初の番号
+});
+
+test("最後に記録した販売を取り消すと、その番号がまた次に付く", () => {
   const ids = idMaker();
   let event = ticketEvent("1-3");
   event = sellOne(event, ids); // 1
   event = sellOne(event, ids); // 2
-  event = L.removeSale(event, event.sales[0].id);
-  assert.equal(L.nextTicket(event), 1);
+  event = L.removeSale(event, event.sales[1].id);
+  assert.equal(L.nextTicket(event), 2);
+});
+
+test("販売を取り消した番号は、提供待ちではなくなる", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-2");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  assert.equal(L.nextTicket(event), null);
+  event = L.removeSale(event, event.sales[0].id); // 1 を取り消し
+  assert.equal(L.nextTicket(event), 1); // 2 の次は一周して 1
 });
 
 test("番号が全部使われているときは、番号なし（null）で記録する", () => {
@@ -400,8 +448,9 @@ test("unserveSale は提供待ちに戻す。番号がもう使われていた�
   const back = L.unserveSale(event, first);
   assert.equal(back.sales[0].servedAt, undefined);
   assert.equal(L.waitingSales(back).length, 1);
-  // 1 番が次の注文に使われたあとは、戻せない
-  event = sellOne(event, ids);
+  // 一周して 1 番が次の注文に使われたあとは、戻せない
+  event = sellOne(event, ids); // 2
+  event = sellOne(event, ids); // 1
   assert.equal(lastTicket(event), 1);
   assert.equal(L.unserveSale(event, first), null);
 });
@@ -434,4 +483,50 @@ test("番号札を使わないとき、番号の入力が読めなければ前�
     ids,
   );
   assert.deepEqual(updated.tickets, { enabled: false, numbers: [1, 2, 3, 5] });
+});
+
+test("最後の販売が番号なしでも、その前の番号の続きから付く", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = sellOne(event, ids); // 3
+  event = sellOne(event, ids); // 番号なし
+  event = L.serveSale(event, event.sales[0].id); // 1 を提供
+  event = L.serveSale(event, event.sales[2].id); // 3 を提供
+  assert.equal(L.nextTicket(event), 1); // 最後の番号 3 の次は、一周して 1
+});
+
+test("番号が1つだけ・空のとき", () => {
+  const ids = idMaker();
+  let event = ticketEvent("7");
+  event = sellOne(event, ids);
+  assert.equal(lastTicket(event), 7);
+  assert.equal(L.nextTicket(event), null); // 提供待ち
+  event = L.serveSale(event, event.sales[0].id);
+  assert.equal(L.nextTicket(event), 7);
+  const empty = Object.assign({}, event, { tickets: { enabled: true, numbers: [] } });
+  assert.equal(L.nextTicket(empty), null);
+});
+
+test("途中で番号札を使い始めても、最初の番号から付く", () => {
+  const ids = idMaker();
+  let event = sellOne(sampleEvent(), ids); // 番号札なしの販売
+  event = Object.assign({}, event, { tickets: { enabled: true, numbers: [1, 2, 3] } });
+  assert.equal(L.nextTicket(event), 1);
+});
+
+test("最後以外の販売を取り消しても、次の番号は変わらない", () => {
+  const ids = idMaker();
+  let event = ticketEvent("1-3");
+  event = sellOne(event, ids); // 1
+  event = sellOne(event, ids); // 2
+  event = L.removeSale(event, event.sales[0].id); // 1 を取り消し
+  assert.equal(L.nextTicket(event), 3);
+});
+
+test("unserveSale は、まだ提供待ちの注文には何もしない", () => {
+  const ids = idMaker();
+  const event = sellOne(ticketEvent("1-3"), ids);
+  assert.equal(L.unserveSale(event, event.sales[0].id), event);
 });

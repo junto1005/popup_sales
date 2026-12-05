@@ -194,7 +194,7 @@
         ? '<label class="field ticket-numbers"><span class="field-label">使う番号</span>' +
           '<input class="input" data-field="ticketText" value="' + esc(draft.ticketText) +
           '" placeholder="例: 1-10" autocomplete="off" /></label>' +
-          '<p class="hint">「1-10」や「1-3, 5-11」のように入れます。記録すると、空いている小さい番号から順に付きます。</p>'
+          '<p class="hint">「1-10」や「1-3, 5-11」のように入れます。記録すると、前の番号の続きから順に付きます（最後まで行ったら最初に戻ります。提供待ちの番号は飛ばします）。</p>'
         : "") +
       "</fieldset>"
     );

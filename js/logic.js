@@ -82,12 +82,25 @@
     return event.sales.filter((s) => s.ticket !== undefined && !s.servedAt);
   }
 
-  // 次に渡す番号（使われていない番号のうち一番小さいもの）。空きがなければ null
+  // 次に渡す番号。最後に渡した番号の次から順に（最後まで行ったら最初に戻って）探し、提供待ちの番号は飛ばす。
+  // こうすると、提供完了にした番号は一周するまで使われない（同じ番号がすぐ回ってきて紛らわしくならない）。
+  // 空きがなければ null
   function nextTicket(event) {
     if (!ticketsEnabled(event)) return null;
+    const numbers = event.tickets.numbers;
+    if (!Array.isArray(numbers) || numbers.length === 0) return null;
     const used = new Set(waitingSales(event).map((s) => s.ticket));
-    const free = event.tickets.numbers.find((n) => !used.has(n));
-    return free === undefined ? null : free;
+    // 最後に番号を渡した販売（番号なしの販売は数えない）
+    const issued = event.sales.filter((s) => typeof s.ticket === "number");
+    const last = issued.length ? issued[issued.length - 1].ticket : null;
+    // 探しはじめる位置: 最後の番号より大きい最初の番号（なければ最初の番号）
+    const after = last === null ? 0 : numbers.findIndex((n) => n > last);
+    const start = after === -1 ? 0 : after;
+    for (let i = 0; i < numbers.length; i++) {
+      const n = numbers[(start + i) % numbers.length];
+      if (!used.has(n)) return n;
+    }
+    return null;
   }
 
   // 提供完了にした、新しい出店データを返す
@@ -102,6 +115,7 @@
   function unserveSale(event, saleId) {
     const sale = event.sales.find((s) => s.id === saleId);
     if (!sale) return null;
+    if (!sale.servedAt) return event; // まだ提供待ちなら、何も変えない
     if (sale.ticket !== null && waitingSales(event).some((s) => s.ticket === sale.ticket)) return null;
     return Object.assign({}, event, {
       sales: event.sales.map((s) => {
@@ -205,7 +219,7 @@
   }
 
   // カゴの中身を「1回の販売」として記録した、新しい出店データを返す。カゴが空なら null
-  // 番号札を使う出店では、空いている一番小さい番号を付ける（空きがなければ null＝番号なし）
+  // 番号札を使う出店では、nextTicket の番号を付ける（空きがなければ null＝番号なし）
   function addSale(event, cart, makeId, now) {
     const lines = cartLines(cart, event.products);
     if (lines.length === 0) return null;
